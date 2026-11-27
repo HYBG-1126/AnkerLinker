@@ -649,6 +649,7 @@ QVariantList ChargerController::nearbyDevices() const
             {QStringLiteral("name"), name},
             {QStringLiteral("advertisedName"), name == info.name() ? QString() : info.name()},
             {QStringLiteral("uuid"), uuid},
+            {QStringLiteral("added"), !m_forgotten && uuid == remembered},
             {QStringLiteral("rssi"), info.rssi()},
         });
     }

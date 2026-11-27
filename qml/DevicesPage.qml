@@ -11,7 +11,8 @@ Item {
     property int tabIndex: 0
 
     readonly property bool online: charger.hasDevice && (charger.sessionReady || charger.reconnecting)
-    readonly property var nearbyChargers: charger.nearbyDevices
+    readonly property bool showAdded: charger.paired && charger.hasDevice
+    readonly property var nearbyChargers: charger.nearbyDevices.filter(device => !(page.showAdded && device.added))
 
     function openAddSheet() {
         charger.scanNow()
@@ -294,9 +295,25 @@ Item {
                     MouseArea { id: closeMouse; anchors.fill: parent; onClicked: addSheet.close() }
                 }
             }
+            ListRow {
+                visible: page.showAdded
+                Layout.fillWidth: true
+                icon: "bluetooth"
+                label: charger.displayName
+                subtitle: "已添加 · " + (charger.sessionReady ? "已连接"
+                                        : charger.reconnecting ? "重连中"
+                                        : charger.linked ? "连接中"
+                                        : "未连接")
+                labelColor: App.accentDeep
+                showDivider: false
+                onClicked: {
+                    addSheet.close()
+                    page.openDevice()
+                }
+            }
             Text {
                 Layout.fillWidth: true
-                visible: page.nearbyChargers.length === 0
+                visible: !page.showAdded && page.nearbyChargers.length === 0
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 text: charger.scanning ? "正在搜索附近的充电器…\n请确认充电器已接通电源"
