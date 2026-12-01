@@ -144,6 +144,10 @@ func (a *App) sidebarDockRow(c *ui.Context, dk dock.Info) {
 // content routes the selection to its page in the content pane.
 func (a *App) content(c *ui.Context) {
 	charger, dk := a.cur(), a.curDock()
+	if a.page == pageDock {
+		a.dockDashboard(c)
+		return
+	}
 	if charger.ID == "" && dk.UID == "" {
 		a.contentEmpty(c)
 		return
@@ -164,7 +168,7 @@ func (a *App) content(c *ui.Context) {
 		return
 	}
 	if dk.UID != "" {
-		a.centered(c, a.dockPage)
+		a.dockDashboard(c)
 		return
 	}
 	a.overviewPage(c)

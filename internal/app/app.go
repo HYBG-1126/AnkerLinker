@@ -95,6 +95,7 @@ type App struct {
 
 	imgDevice *ui.Bitmap
 	imgThumb  *ui.Bitmap
+	imgDock   *ui.Bitmap
 	imgCables [anker.PortCount]*ui.Bitmap
 	logo      *ui.SVG
 
@@ -146,6 +147,9 @@ func (a *App) loadAssets() {
 	}
 	if b, err := ui.DecodeBitmap(assets.DeviceThumb); err == nil {
 		a.imgThumb = b
+	}
+	if b, err := ui.DecodeBitmap(assets.Dock); err == nil {
+		a.imgDock = b
 	}
 	for i, png := range [][]byte{assets.CableC1, assets.CableC2, assets.CableC3} {
 		if b, err := ui.DecodeBitmap(png); err == nil {

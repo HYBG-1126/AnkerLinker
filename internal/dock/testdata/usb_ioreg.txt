@@ -1,0 +1,105 @@
++-o USB2.0 Hub@00100000  <class IOUSBHostDevice, id 0x100010c80, registered, matched, active, busy 0 (352 ms), retain 45>
+  |   "USB Product Name" = "USB2.0 Hub"
+  |   "idVendor" = 7516
+  +-o AppleUSB20Hub@00100000  <class AppleUSB20Hub, id 0x100010c87, registered, matched, active, busy 0 (339 ms), retain 27>
+  | +-o AppleUSB20HubPort@00110000  <class AppleUSB20HubPort, id 0x100010c93, registered, matched, active, busy 0 (0 ms), retain 11>
+  | +-o AppleUSB20HubPort@00120000  <class AppleUSB20HubPort, id 0x100010c95, registered, matched, active, busy 0 (0 ms), retain 11>
+  | +-o AppleUSB20HubPort@00130000  <class AppleUSB20HubPort, id 0x100010c98, registered, matched, active, busy 0 (0 ms), retain 11>
+  | +-o AppleUSB20HubPort@00140000  <class AppleUSB20HubPort, id 0x100010c9a, registered, matched, active, busy 0 (324 ms), retain 18>
+  | | +-o USB2.0 Hub@00140000  <class IOUSBHostDevice, id 0x10001643e, registered, matched, active, busy 0 (212 ms), retain 44>
+  | |   |   "USB Product Name" = "USB2.0 Hub"
+  | |   |   "idVendor" = 8457
+  | |   +-o AppleUSB20Hub@00140000  <class AppleUSB20Hub, id 0x100016441, registered, matched, active, busy 0 (203 ms), retain 27>
+  | |   | +-o AppleUSB20HubPort@00142000  <class AppleUSB20HubPort, id 0x100016443, registered, matched, active, busy 0 (186 ms), retain 16>
+  | |   | | +-o USB2.0 Hub@00142000  <class IOUSBHostDevice, id 0x100016464, registered, matched, active, busy 0 (186 ms), retain 41>
+  | |   | |   |   "USB Product Name" = "USB2.0 Hub"
+  | |   | |   |   "idVendor" = 8457
+  | |   | |   +-o AppleUSB20Hub@00142000  <class AppleUSB20Hub, id 0x100016466, registered, matched, active, busy 0 (166 ms), retain 23>
+  | |   | |   | +-o AppleUSB20HubPort@00142100  <class AppleUSB20HubPort, id 0x100016469, registered, matched, active, busy 0 (157 ms), retain 15>
+  | |   | |   | | +-o G502 HERO Gaming Mouse@00142100  <class IOUSBHostDevice, id 0x1000164c7, registered, matched, active, busy 0 (154 ms), retain 42>
+  | |   | |   | |   |   "USB Product Name" = "G502 HERO Gaming Mouse"
+  | |   | |   | |   |   "idVendor" = 1133
+  | |   | |   | |   +-o AppleUSBHostCompositeDevice  <class AppleUSBHostCompositeDevice, id 0x1000164cb, !registered, !matched, active, busy 0, retain 4>
+  | |   | |   | |   +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x1000164cc, registered, matched, active, busy 0 (142 ms), retain 11>
+  | |   | |   | |   +-o IOUSBHostInterface@1  <class IOUSBHostInterface, id 0x1000164cd, registered, matched, active, busy 0 (135 ms), retain 11>
+  | |   | |   | +-o AppleUSB20HubPort@00142200  <class AppleUSB20HubPort, id 0x10001646f, registered, matched, active, busy 0 (4 ms), retain 11>
+  | |   | |   | +-o AppleUSB20HubPort@00142300  <class AppleUSB20HubPort, id 0x100016472, registered, matched, active, busy 0 (8 ms), retain 11>
+  | |   | |   | +-o AppleUSB20HubPort@00142400  <class AppleUSB20HubPort, id 0x100016476, registered, matched, active, busy 0 (0 ms), retain 11>
+  | |   | |   +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x100016467, !registered, !matched, active, busy 0 (0 ms), retain 8>
+  | |   | +-o AppleUSB20HubPort@00145000  <class AppleUSB20HubPort, id 0x10001644a, registered, matched, active, busy 0 (10 ms), retain 14>
+  | |   | | +-o Anker Prime Docking Station@00145000  <class IOUSBHostDevice, id 0x100016484, registered, matched, active, busy 0 (9 ms), retain 35>
+  | |   | |   |   "USB Product Name" = "Anker Prime Docking Station"
+  | |   | |   |   "idVendor" = 10522
+  | |   | |   +-o AppleUSBHostCompositeDevice  <class AppleUSBHostCompositeDevice, id 0x100016488, !registered, !matched, active, busy 0, retain 4>
+  | |   | |   +-o AEEDKLV0F4860065@0  <class IOUSBHostInterface, id 0x100016489, registered, matched, active, busy 0 (2 ms), retain 6>
+  | |   | |   | +-o AppleUSBHostBillboardDevice  <class AppleUSBHostBillboardDevice, id 0x10001648f, registered, matched, active, busy 0 (0 ms), retain 7>
+  | |   | +-o AppleUSB20HubPort@00141000  <class AppleUSB20HubPort, id 0x10001644c, registered, matched, active, busy 0 (1 ms), retain 11>
+  | |   | +-o AppleUSB20HubPort@00143000  <class AppleUSB20HubPort, id 0x10001644e, registered, matched, active, busy 0 (2 ms), retain 11>
+  | |   | +-o AppleUSB20HubPort@00144000  <class AppleUSB20HubPort, id 0x100016450, registered, matched, active, busy 0 (1 ms), retain 11>
+  | |   +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x100016442, !registered, !matched, active, busy 0 (0 ms), retain 8>
+  | +-o AppleUSB20HubPort@00150000  <class AppleUSB20HubPort, id 0x100010c9c, registered, matched, active, busy 0 (14 ms), retain 14>
+  |   +-o Anker Thunderbolt 5 Docking Station@00150000  <class IOUSBHostDevice, id 0x100010cd8, registered, matched, active, busy 0 (13 ms), retain 37>
+  |     |   "USB Product Name" = "Anker Thunderbolt 5 Docking Station"
+  |     |   "idVendor" = 10522
+  |     +-o AppleUSBHostCompositeDevice  <class AppleUSBHostCompositeDevice, id 0x100010cdd, !registered, !matched, active, busy 0, retain 4>
+  |     +-o Billboard Interface@0  <class IOUSBHostInterface, id 0x100010cde, registered, matched, active, busy 0 (7 ms), retain 6>
+  |     | +-o AppleUSBHostBillboardDevice  <class AppleUSBHostBillboardDevice, id 0x100010ce3, registered, matched, active, busy 0 (1 ms), retain 7>
+  |     +-o Anker Thunderbolt 5 Docking Station@1  <class IOUSBHostInterface, id 0x100010ce2, registered, matched, active, busy 0 (4 ms), retain 5>
+  +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x100010c89, !registered, !matched, active, busy 0 (0 ms), retain 8>
++-o USB3 HUB@00200000  <class IOUSBHostDevice, id 0x100010c82, registered, matched, active, busy 0 (493 ms), retain 42>
+  |   "USB Product Name" = "USB3 HUB"
+  |   "idVendor" = 32903
+  +-o AppleUSB30Hub@00200000  <class AppleUSB30Hub, id 0x100010c84, registered, matched, active, busy 0 (486 ms), retain 23>
+  | +-o AppleUSB30HubPort@00210000  <class AppleUSB30HubPort, id 0x100010c8a, registered, matched, active, busy 0 (0 ms), retain 11>
+  | +-o AppleUSB30HubPort@00220000  <class AppleUSB30HubPort, id 0x100010c8c, registered, matched, active, busy 0 (0 ms), retain 11>
+  | +-o AppleUSB30HubPort@00230000  <class AppleUSB30HubPort, id 0x100010c8e, registered, matched, active, busy 0 (0 ms), retain 11>
+  | +-o AppleUSB30HubPort@00240000  <class AppleUSB30HubPort, id 0x100010c90, registered, matched, active, busy 0 (484 ms), retain 16>
+  |   +-o USB3.1 Hub@00240000  <class IOUSBHostDevice, id 0x100010ca7, registered, matched, active, busy 0 (483 ms), retain 41>
+  |     |   "USB Product Name" = "USB3.1 Hub"
+  |     |   "idVendor" = 8457
+  |     +-o AppleUSB30Hub@00240000  <class AppleUSB30Hub, id 0x100010caf, registered, matched, active, busy 0 (372 ms), retain 23>
+  |     | +-o AppleUSB30HubPort@00242000  <class AppleUSB30HubPort, id 0x100010cb7, registered, matched, active, busy 0 (370 ms), retain 16>
+  |     | | +-o USB3.1 Hub@00242000  <class IOUSBHostDevice, id 0x100010ced, registered, matched, active, busy 0 (368 ms), retain 42>
+  |     | |   |   "USB Product Name" = "USB3.1 Hub"
+  |     | |   |   "idVendor" = 8457
+  |     | |   +-o AppleUSB30Hub@00242000  <class AppleUSB30Hub, id 0x100010cf0, registered, matched, active, busy 0 (260 ms), retain 23>
+  |     | |   | +-o AppleUSB30HubPort@00242100  <class AppleUSB30HubPort, id 0x100010cf3, registered, matched, active, busy 0 (1 ms), retain 11>
+  |     | |   | +-o AppleUSB30HubPort@00242200  <class AppleUSB30HubPort, id 0x100010cf8, registered, matched, active, busy 0 (5 ms), retain 11>
+  |     | |   | +-o AppleUSB30HubPort@00242300  <class AppleUSB30HubPort, id 0x100010cfb, registered, matched, active, busy 0 (249 ms), retain 16>
+  |     | |   | | +-o USB Storage@00242300  <class IOUSBHostDevice, id 0x100010d1e, registered, matched, active, busy 0 (246 ms), retain 35>
+  |     | |   | |   |   "USB Product Name" = "USB Storage"
+  |     | |   | |   |   "idVendor" = 1507
+  |     | |   | |   +-o AppleUSBHostCompositeDevice  <class AppleUSBHostCompositeDevice, id 0x100010d2a, !registered, !matched, active, busy 0, retain 4>
+  |     | |   | |   +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x100010d2e, registered, matched, active, busy 0 (237 ms), retain 11>
+  |     | |   | |   | +-o IOUSBMassStorageInterfaceNub  <class IOUSBMassStorageInterfaceNub, id 0x100010d33, registered, matched, active, busy 0 (232 ms), retain 10>
+  |     | |   | |   |   +-o IOUSBMassStorageDriverNub  <class IOUSBMassStorageDriverNub, id 0x100010d37, registered, matched, active, busy 0 (228 ms), retain 13>
+  |     | |   | |   |     +-o IOUSBMassStorageDriver  <class IOUSBMassStorageDriver, id 0x100010d39, !registered, !matched, active, busy 0 (223 ms), retain 12>
+  |     | |   | |   |       +-o IOSCSILogicalUnitNub@0  <class IOSCSILogicalUnitNub, id 0x100010d3b, registered, matched, active, busy 0 (34 ms), retain 8>
+  |     | |   | |   |       | +-o IOSCSIPeripheralDeviceType00  <class IOSCSIPeripheralDeviceType00, id 0x100010d7f, !registered, !matched, active, busy 0 (17 ms), retain 9>
+  |     | |   | |   |       |   +-o IOBlockStorageServices  <class IOBlockStorageServices, id 0x100010d83, registered, matched, active, busy 0 (17 ms), retain 6>
+  |     | |   | |   |       |     +-o IOBlockStorageDriver  <class IOBlockStorageDriver, id 0x100010d84, registered, matched, active, busy 0 (6 ms), retain 6>
+  |     | |   | |   |       +-o IOSCSILogicalUnitNub@1  <class IOSCSILogicalUnitNub, id 0x100010d7e, registered, matched, active, busy 0 (9 ms), retain 8>
+  |     | |   | |   |         +-o IOSCSIPeripheralDeviceType00  <class IOSCSIPeripheralDeviceType00, id 0x100010d86, !registered, !matched, active, busy 0 (1 ms), retain 9>
+  |     | |   | |   |           +-o IOBlockStorageServices  <class IOBlockStorageServices, id 0x100010d89, registered, matched, active, busy 0 (1 ms), retain 6>
+  |     | |   | |   |             +-o IOBlockStorageDriver  <class IOBlockStorageDriver, id 0x100010d8a, registered, matched, active, busy 0 (0 ms), retain 6>
+  |     | |   | +-o AppleUSB30HubPort@00242400  <class AppleUSB30HubPort, id 0x100010cfd, registered, matched, active, busy 0 (80 ms), retain 15>
+  |     | |   |   +-o USB 10/100/1G/2.5G LAN@00242400  <class IOUSBHostDevice, id 0x100010d1c, registered, matched, active, busy 0 (79 ms), retain 41>
+  |     | |   |     |   "USB Product Name" = "USB 10_100_1G_2_5G LAN"
+  |     | |   |     |   "idVendor" = 3034
+  |     | |   |     +-o AppleUSBCDCCompositeDevice  <class AppleUSBCDCCompositeDevice, id 0x100010d22, !registered, !matched, active, busy 0, retain 4>
+  |     | |   |     +-o CDC Communications Control@0  <class IOUSBHostInterface, id 0x100010d2b, registered, matched, active, busy 0 (69 ms), retain 10>
+  |     | |   |     | +-o AppleUSBNCMControl  <class AppleUSBNCMControl, id 0x100010d30, registered, matched, active, busy 0 (3 ms), retain 8>
+  |     | |   |     |   +-o AppleUSBNCMData  <class AppleUSBNCMData, id 0x100010d62, registered, matched, active, busy 0 (2 ms), retain 7>
+  |     | |   |     |     +-o en8  <class IOEthernetInterface, id 0x100010d64, registered, matched, active, busy 0 (91 ms), retain 11>
+  |     | |   |     |       +-o IONetworkStack  <class IONetworkStack, id 0x100000990, registered, matched, active, busy 0 (47 ms), retain 30>
+  |     | |   |     +-o IOUSBHostInterface@1  <class IOUSBHostInterface, id 0x100010d2d, registered, matched, active, busy 0 (11 ms), retain 11>
+  |     | |   +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x100010cf2, !registered, !matched, active, busy 0 (0 ms), retain 8>
+  |     | +-o AppleUSB30HubPort@00241000  <class AppleUSB30HubPort, id 0x100010cbc, registered, matched, active, busy 0 (0 ms), retain 11>
+  |     | +-o AppleUSB30HubPort@00243000  <class AppleUSB30HubPort, id 0x100010cbe, registered, matched, active, busy 0 (0 ms), retain 11>
+  |     | +-o AppleUSB30HubPort@00244000  <class AppleUSB30HubPort, id 0x100010cc0, registered, matched, active, busy 0 (4 ms), retain 11>
+  |     +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x100010cb1, !registered, !matched, active, busy 0 (0 ms), retain 8>
+  +-o IOUSBHostInterface@0  <class IOUSBHostInterface, id 0x100010c86, !registered, !matched, active, busy 0 (0 ms), retain 8>
+
++-o Managed Keyboard@00300000  <class IOUSBHostDevice, id 0x900, registered, matched, active, busy 0 (1 ms), retain 5>
+  |   "USB Product Name" = "Managed Keyboard"
+  |   "idVendor" = 1234

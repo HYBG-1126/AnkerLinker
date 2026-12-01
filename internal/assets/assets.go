@@ -19,6 +19,12 @@ var Device []byte
 //go:embed device-a2687-thumb.png
 var DeviceThumb []byte
 
+// Dock is the official A83B5 Thunderbolt 5 dock render, square with
+// transparency.
+//
+//go:embed dock-a83b5.png
+var Dock []byte
+
 // CableC1, CableC2 and CableC3 are the cable overlays on the device canvas.
 var (
 	//go:embed cable-c1.png

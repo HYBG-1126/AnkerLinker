@@ -104,7 +104,7 @@ func (a *App) stageCard(c *ui.Context, ds anker.DeviceSnapshot) {
 
 func (a *App) stageArt(c *ui.Context, ds anker.DeviceSnapshot) {
 	stageH := float32(300)
-	stage := ui.Box(c).Width(stageH * 504 / 729).Height(stageH).
+	stage := ui.Box(c).Width(stageH*504/729).Height(stageH).
 		Attach(ui.AnchorCenter, ui.AnchorCenter)
 	stage.Children(func() {
 		if a.imgDevice != nil {

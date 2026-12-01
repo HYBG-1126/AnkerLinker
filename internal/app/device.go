@@ -101,7 +101,7 @@ func (a *App) hero(c *ui.Context) {
 	hero.Children(func() {
 		if a.showDevice() {
 			stageH := float32(372)
-			stage := ui.Box(c).Width(stageH * 504 / 729).Height(stageH).
+			stage := ui.Box(c).Width(stageH*504/729).Height(stageH).
 				Attach(ui.AnchorTop, ui.AnchorTop).Top(14)
 			stage.Children(func() {
 				if a.imgDevice != nil {

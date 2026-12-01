@@ -35,11 +35,11 @@ func (f *fakeDevice) ConnectDevice(id string)  { f.connects++ }
 func (f *fakeDevice) ConnectToNearby(id string) {
 	f.connects++
 }
-func (f *fakeDevice) DisconnectDevice(id string) {}
-func (f *fakeDevice) ForgetDevice(id string)     { f.forgets++ }
-func (f *fakeDevice) SetCustomName(id string, name string) {}
+func (f *fakeDevice) DisconnectDevice(id string)                   {}
+func (f *fakeDevice) ForgetDevice(id string)                       { f.forgets++ }
+func (f *fakeDevice) SetCustomName(id string, name string)         {}
 func (f *fakeDevice) SetPortTimerOn(id string, index int, on bool) {}
-func (f *fakeDevice) SetChargingMode(id string, mode int) bool { return true }
+func (f *fakeDevice) SetChargingMode(id string, mode int) bool     { return true }
 func (f *fakeDevice) SetPortTimer(id string, index, seconds int) bool {
 	return true
 }
@@ -63,10 +63,10 @@ type fakeDocks struct {
 	stops    int
 }
 
-func (f *fakeDocks) Snapshot() []dock.Info    { return f.snap }
-func (f *fakeDocks) SetOnChange(fn func())    { f.onChange = fn }
-func (f *fakeDocks) Start()                   { f.starts++ }
-func (f *fakeDocks) Stop()                    { f.stops++ }
+func (f *fakeDocks) Snapshot() []dock.Info { return f.snap }
+func (f *fakeDocks) SetOnChange(fn func()) { f.onChange = fn }
+func (f *fakeDocks) Start()                { f.starts++ }
+func (f *fakeDocks) Stop()                 { f.stops++ }
 
 func optString(v string) anker.OptString {
 	return anker.OptString{Set: true, Value: &v}
@@ -129,6 +129,12 @@ func dockSnap() []dock.Info {
 			{Index: 3, Status: "空闲", Speed: "Up to 40 Gb/s", Micro: "1.9.0"},
 			{Index: 4, Status: "空闲", Speed: "Up to 40 Gb/s", Micro: "1.9.0"},
 		},
+		USB: []dock.USBDevice{
+			{Name: "G502 HERO Gaming Mouse", Speed: "USB 2.0"},
+			{Name: "USB Storage", Speed: "USB 3.x"},
+		},
+		Displays: []dock.Display{{Name: "M140F2", Resolution: "1920 × 1200 · 60 Hz"}},
+		Ethernet: dock.Ethernet{Name: "USB 10/100/1G/2.5G LAN", Link: "未连接"},
 	}}
 }
 
@@ -337,6 +343,56 @@ func TestDesktopViewFrames(t *testing.T) {
 	if tt2.FramePending() {
 		t.Fatal("空状态主窗口未停稳")
 	}
+}
+
+func TestDockDashboard(t *testing.T) {
+	a, _ := newTestApp(t, offlineSnap())
+	a.docks = &fakeDocks{snap: dockSnap()}
+	a.refresh()
+	a.selID = "tb-1"
+	a.page = pageDock
+	// 默认与最小窗口尺寸下仪表盘都要停稳。
+	for _, size := range [][2]int{{1080, 700}, {900, 620}} {
+		tt := ui.NewTester(a.desktopView, size[0], size[1])
+		tt.Frame()
+		if tt.FramePending() {
+			t.Fatalf("扩展坞仪表盘在 %dx%d 未停稳", size[0], size[1])
+		}
+	}
+
+	// 接口使用情况列出真实可读的端口、外设、显示器与网口状态。
+	tt := ui.NewTester(a.desktopView, 1080, 700)
+	tt.Frame()
+	for _, want := range []string{
+		"接口使用情况", "上行口（连接电脑）", "G502 HERO Gaming Mouse",
+		"USB Storage", "M140F2", "有线网口", "未连接", "系统供电",
+	} {
+		if !accessHasText(tt, want) {
+			t.Fatalf("扩展坞仪表盘缺少 %q", want)
+		}
+	}
+
+	// 扩展坞被拔掉后仪表盘给出断开状态而不是空白。
+	a.docks = &fakeDocks{}
+	a.refresh()
+	a.page = pageDock
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("断开状态的扩展坞仪表盘未停稳")
+	}
+	if !accessHasText(tt, "扩展坞已断开") {
+		t.Fatal("断开状态未显示提示文案")
+	}
+}
+
+// accessHasText reports whether any accessible element carries the text.
+func accessHasText(tt *ui.Tester, want string) bool {
+	for _, info := range tt.AccessAll() {
+		if info.Name == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestDesktopSidebarSelects(t *testing.T) {

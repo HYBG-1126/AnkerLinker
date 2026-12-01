@@ -39,6 +39,12 @@ type Info struct {
 	Ports    []Port
 	Watts    int
 	Charging bool
+	// USB lists the accessories attached through the dock's hubs,
+	// Displays the external screens in use and Ethernet the dock's
+	// wired network state.
+	USB      []USBDevice
+	Displays []Display
+	Ethernet Ethernet
 }
 
 // UpstreamSpeed is the link speed towards this Mac, or "" when unknown.
@@ -145,10 +151,18 @@ func (c *Controller) poll() {
 // Read runs the profilers once and returns the docks they report.
 func Read() []Info {
 	docks := readThunderbolt()
+	if len(docks) == 0 {
+		return nil
+	}
 	watts, charging := readPower()
+	usb, eth := readUSB(len(docks) > 0)
+	displays := readDisplays()
 	for i := range docks {
 		docks[i].Watts = watts
 		docks[i].Charging = charging
+		docks[i].USB = usb
+		docks[i].Displays = displays
+		docks[i].Ethernet = eth
 	}
 	return docks
 }
