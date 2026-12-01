@@ -224,7 +224,9 @@ var portSpots = map[string]portSpot{	"tb-up":         {0.539, 0.631, "上行口"
 // seen on it afterwards attributes the same way. Paths missing here
 // keep their device in the loose group below the rows.
 var usbPortMap = map[string]string{
-	"usb2:1.4.3": "usb-a-front", // G502 鼠标，前面板 USB-A
+	"usb2:1.4.3":   "usb-a-front", // G502 鼠标，前面板 USB-A
+	"usb2:1.4.2.2": "usb-a-back-1", // G502 鼠标，后面板 USB-A 1（最近一次插拔实测）
+	"usb2:1.4.2.1": "usb-a-back-2", // 后面板另一个 USB-A（与上同组，按消去法归为 2）
 }
 
 // tbUpstream returns the upstream receptacle the dock firmware reported.
