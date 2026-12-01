@@ -1,0 +1,209 @@
+package app
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"ankerlinker/internal/anker"
+	"ankerlinker/internal/store"
+)
+
+type powerCall struct {
+	index int
+	on    bool
+}
+
+type fakeDevice struct {
+	snap     anker.Snapshot
+	onChange func()
+	scans    int
+	connects int
+	forgets  int
+	power    []powerCall
+	settings []string
+}
+
+func (f *fakeDevice) Snapshot() anker.Snapshot          { return f.snap }
+func (f *fakeDevice) SetOnChange(fn func())             { f.onChange = fn }
+func (f *fakeDevice) Start()                            {}
+func (f *fakeDevice) Stop()                             {}
+func (f *fakeDevice) ScanNow()                          { f.scans++ }
+func (f *fakeDevice) ConnectNow()                       { f.connects++ }
+func (f *fakeDevice) ConnectToNearby(id string)         {}
+func (f *fakeDevice) DisconnectDevice()                 {}
+func (f *fakeDevice) ForgetDevice()                     { f.forgets++ }
+func (f *fakeDevice) SetCustomName(name string)         {}
+func (f *fakeDevice) SetPortTimerOn(index int, on bool) {}
+func (f *fakeDevice) SetChargingMode(mode int) bool     { return true }
+func (f *fakeDevice) SetPortTimer(index, seconds int) bool {
+	return true
+}
+func (f *fakeDevice) SetPortPower(index int, on bool) bool {
+	f.power = append(f.power, powerCall{index, on})
+	return true
+}
+func (f *fakeDevice) SetSetting(kind string, value int) bool {
+	f.settings = append(f.settings, kind)
+	return true
+}
+
+func optFloat(v float64) anker.OptFloat {
+	return anker.OptFloat{Set: true, Value: &v}
+}
+
+func optString(v string) anker.OptString {
+	return anker.OptString{Set: true, Value: &v}
+}
+
+func connectedSnap() anker.Snapshot {
+	return anker.Snapshot{
+		State: "ready", StatusText: "会话已建立", Linked: true, SessionReady: true,
+		HasDevice: true, Paired: true,
+		DeviceName: "Anker Prime", DisplayName: "Anker Prime",
+		Serial: "SN123456", Firmware: "1.2.3", MAC: "AA:BB:CC:DD:EE:FF", Model: "A2687",
+		Ports: [anker.PortCount]anker.PortView{
+			{Index: 0, ID: "C1", OutputOn: true, Plugged: true,
+				Power: optFloat(65.4), Voltage: optFloat(20), Current: optFloat(3.25),
+				Cable: optString("USB-C"), Charging: optString("PD 3.1"), TimerOn: true},
+			{Index: 1, ID: "C2", OutputOn: true, Plugged: true,
+				Power: optFloat(72.6), Voltage: optFloat(20), Current: optFloat(3.6)},
+			{Index: 2, ID: "C3", OutputOn: false},
+		},
+		TotalPower:   optFloat(138),
+		History:      []float64{120, 130, 138},
+		PortHistory:  [anker.PortCount][]float64{{60, 65}, {70, 72}, {}},
+		ChargingMode: 0, HasTelemetry: true,
+		Logs: []string{"已连接充电器", "写入失败：notify 超时"},
+	}
+}
+
+func offlineSnap() anker.Snapshot {
+	return anker.Snapshot{
+		State: "waiting", StatusText: "正在搜索附近充电器…", Scanning: true,
+		Nearby: []anker.NearbyDevice{
+			{ID: "id-1", Name: "Anker Prime 160W", AdvertisedName: "A2687", RSSI: -52},
+		},
+	}
+}
+
+func newTestApp(t *testing.T, snap anker.Snapshot) (*App, *fakeDevice) {
+	t.Helper()
+	st := store.Open(filepath.Join(t.TempDir(), "prefs.json"))
+	f := &fakeDevice{snap: snap}
+	a := New(f, st)
+	a.loadAssets()
+	a.snap = snap
+	return a, f
+}
+
+func TestEveryPageFrames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		snap anker.Snapshot
+	}{
+		{"connected", connectedSnap()},
+		{"offline", offlineSnap()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newTestApp(t, tc.snap)
+			tt := ui.NewTester(a.view, 380, 660)
+			a.page = pageDevices
+			for _, tab := range []int{0, 1} {
+				a.tab = tab
+				tt.Frame()
+			}
+			a.tab = 0
+			for _, p := range []pageID{pageDevice, pageRealtime, pageSettings, pageLogs} {
+				a.page = p
+				tt.Frame()
+			}
+			if tt.FramePending() {
+				t.Fatal("view never settled")
+			}
+		})
+	}
+}
+
+func TestEveryModalFrames(t *testing.T) {
+	a, _ := newTestApp(t, connectedSnap())
+	tt := ui.NewTester(a.view, 380, 660)
+	cases := []struct {
+		page pageID
+		tab  int
+		flag *bool
+	}{
+		{pageDevices, 0, &a.addOpen},
+		{pageDevices, 1, &a.aboutOpen},
+		{pageDevice, 0, &a.modeOpen},
+		{pageDevice, 0, &a.timerOpen},
+		{pageSettings, 0, &a.brightOpen},
+		{pageSettings, 0, &a.screenOffOpen},
+		{pageSettings, 0, &a.rotationOpen},
+		{pageSettings, 0, &a.renameOpen},
+		{pageSettings, 0, &a.forgetOpen},
+	}
+	for _, tc := range cases {
+		a.page = tc.page
+		a.tab = tc.tab
+		*tc.flag = true
+		tt.Frame()
+		*tc.flag = false
+		tt.Frame()
+	}
+	if tt.FramePending() {
+		t.Fatal("view never settled")
+	}
+}
+
+func TestTabBarClicks(t *testing.T) {
+	a, _ := newTestApp(t, connectedSnap())
+	tt := ui.NewTester(a.view, 380, 660)
+	tt.Frame()
+	tt.ClickAt(285, 631) // 我的
+	tt.Frame()
+	if a.tab != 1 {
+		t.Fatalf("点击我的后 tab = %d, want 1", a.tab)
+	}
+	tt.ClickAt(95, 631) // 设备
+	tt.Frame()
+	if a.tab != 0 {
+		t.Fatalf("点击设备后 tab = %d, want 0", a.tab)
+	}
+}
+
+func TestAddButtonOpensSheet(t *testing.T) {
+	a, f := newTestApp(t, offlineSnap())
+	tt := ui.NewTester(a.view, 380, 660)
+	tt.Frame()
+	tt.ClickAt(348, 34) // 标题行的 +
+	tt.Frame()
+	if !a.addOpen {
+		t.Fatal("点击 + 后添加设备弹窗未打开")
+	}
+	if f.scans == 0 {
+		t.Fatal("点击 + 后未触发扫描")
+	}
+}
+
+func TestSendIndexSettingRequiresSession(t *testing.T) {
+	a, f := newTestApp(t, offlineSnap())
+	view := func(c *ui.Context) {
+		a.sendIndexSetting(c, "brightness", 70, func(p *store.Prefs) { p.Brightness = 70 })
+	}
+	tt := ui.NewTester(view, 100, 100)
+	tt.Frame()
+	if a.st.Prefs().Brightness != -1 || len(f.settings) != 0 {
+		t.Fatal("未连接时不应下发设置")
+	}
+
+	a.snap = connectedSnap()
+	tt.Frame()
+	if a.st.Prefs().Brightness != 70 {
+		t.Fatalf("已连接后保存亮度 = %d, want 70", a.st.Prefs().Brightness)
+	}
+	if len(f.settings) == 0 || f.settings[0] != "brightness" {
+		t.Fatalf("下发设置 = %v, want brightness", f.settings)
+	}
+}

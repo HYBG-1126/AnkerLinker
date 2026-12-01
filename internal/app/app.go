@@ -1,0 +1,282 @@
+// Package app draws AnkerLinker's window and wires it to the charger
+// controller.
+package app
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"ankerlinker/internal/anker"
+	"ankerlinker/internal/assets"
+	"ankerlinker/internal/store"
+)
+
+// device is the charger controller the interface drives. The real one is
+// *anker.Controller; tests give a fake.
+type device interface {
+	Snapshot() anker.Snapshot
+	SetOnChange(func())
+	Start()
+	Stop()
+	ScanNow()
+	ConnectNow()
+	ConnectToNearby(id string)
+	DisconnectDevice()
+	ForgetDevice()
+	SetCustomName(name string)
+	SetPortPower(index int, on bool) bool
+	SetPortTimer(index, seconds int) bool
+	SetChargingMode(mode int) bool
+	SetSetting(kind string, value int) bool
+	SetPortTimerOn(index int, on bool)
+}
+
+type pageID int
+
+const (
+	pageDevices pageID = iota
+	pageDevice
+	pageRealtime
+	pageSettings
+	pageLogs
+)
+
+// App is the state the window's view reads and its handlers change.
+type App struct {
+	dev  device
+	st   *store.Store
+	tray *mygo.Tray
+	win  *mygo.Window
+
+	snap anker.Snapshot
+
+	page pageID
+	tab  int // 0 设备, 1 我的
+	port int
+	// stack holds the pages back returns through.
+	stack []pageID
+
+	addOpen       bool
+	modeOpen      bool
+	timerOpen     bool
+	brightOpen    bool
+	screenOffOpen bool
+	rotationOpen  bool
+	renameOpen    bool
+	forgetOpen    bool
+	aboutOpen     bool
+	bright        float64
+	renameName    string
+
+	logsScroll ui.ScrollState
+	logLen     int
+
+	imgDevice *ui.Bitmap
+	imgThumb  *ui.Bitmap
+	imgCables [anker.PortCount]*ui.Bitmap
+	logo      *ui.SVG
+
+	version string
+}
+
+// New builds the app around a charger controller and the preferences store.
+func New(dev device, st *store.Store) *App {
+	return &App{dev: dev, st: st, version: "0.1.0"}
+}
+
+// Run creates the tray icon and the floating panel, then runs the app.
+func (a *App) Run() {
+	mygo.App.WhenReady(func() {
+		mygo.App.SetName("AnkerLinker")
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+		mygo.App.OnWindowAllClosed(func() {})
+		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { a.dev.Stop() })
+
+		if v := mygo.App.Version(); v != "" {
+			a.version = v
+		}
+		a.loadAssets()
+		a.createTray()
+		a.createWindow()
+
+		a.refresh()
+		a.dev.SetOnChange(func() {
+			a.win.Update(func() { a.refresh() })
+		})
+		a.dev.Start()
+	})
+	if err := mygo.App.Run(); err != nil {
+		panic(err)
+	}
+}
+
+func (a *App) loadAssets() {
+	// Bitmaps are made once and kept on the GPU while the window shows.
+	if b, err := ui.DecodeBitmap(assets.Device); err == nil {
+		a.imgDevice = b
+	}
+	if b, err := ui.DecodeBitmap(assets.DeviceThumb); err == nil {
+		a.imgThumb = b
+	}
+	for i, png := range [][]byte{assets.CableC1, assets.CableC2, assets.CableC3} {
+		if b, err := ui.DecodeBitmap(png); err == nil {
+			a.imgCables[i] = b
+		}
+	}
+	a.logo = ui.MustParseSVG(assets.Logo)
+}
+
+func (a *App) createTray() {
+	menu := mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "显示 AnkerLinker", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
+		mygo.Separator(),
+		{Label: "退出 AnkerLinker", Accelerator: "CmdOrCtrl+Q", Click: func(*mygo.MenuItem, *mygo.Window) { a.quit() }},
+	})
+	t, err := mygo.NewTray(mygo.TrayOptions{
+		ID:             "ankerlinker",
+		Icon:           assets.Tray,
+		IconIsTemplate: true,
+		ToolTip:        "AnkerLinker",
+		Menu:           menu,
+	})
+	if err != nil {
+		return
+	}
+	a.tray = t
+	t.OnClick(func() {
+		if a.win != nil && a.win.IsVisible() {
+			a.win.Hide()
+			return
+		}
+		a.show()
+	})
+}
+
+func (a *App) createWindow() {
+	a.win = mygo.NewWindow(mygo.WindowOptions{
+		Title:             "AnkerLinker",
+		Width:             380,
+		Height:            660,
+		Frameless:         true,
+		Transparent:       true,
+		CornerRadius:      18,
+		DisableShadow:     true,
+		AlwaysOnTop:       true,
+		Panel:             true,
+		SkipTaskbar:       true,
+		DisableResize:     true,
+		DisableMinimize:   true,
+		DisableMaximize:   true,
+		DisableFullScreen: true,
+		Content:           ui.View(a.view),
+	})
+	a.win.OnBlur(func() {
+		if a.win.IsVisible() {
+			a.win.Hide()
+		}
+	})
+}
+
+func (a *App) show() {
+	if a.win == nil {
+		return
+	}
+	if d := mygo.Screen.Displays(); len(d) > 0 {
+		wa := d[0].WorkArea
+		a.win.SetPosition(wa.X+wa.Width-380-16, wa.Y+16)
+	}
+	a.win.Show()
+	a.win.Focus()
+}
+
+// refresh takes the controller's state for the next frame.
+func (a *App) refresh() {
+	a.snap = a.dev.Snapshot()
+	if a.tray != nil {
+		a.tray.SetToolTip(a.trayTip())
+	}
+}
+
+func (a *App) trayTip() string {
+	s := a.snap
+	switch {
+	case s.SessionReady && s.TotalPower.Set && s.TotalPower.Value != nil:
+		return fmt.Sprintf("AnkerLinker · %.1f W", *s.TotalPower.Value)
+	case s.Reconnecting:
+		return "AnkerLinker · 重连中"
+	case s.Linked:
+		return "AnkerLinker · 连接中"
+	}
+	return "AnkerLinker"
+}
+
+func (a *App) quit() {
+	a.dev.Stop()
+	mygo.App.Quit()
+}
+
+func (a *App) hide() {
+	if a.win != nil {
+		a.win.Hide()
+	}
+}
+
+// online reports whether charger data can be trusted right now.
+func online(s anker.Snapshot) bool {
+	return s.HasDevice && (s.SessionReady || s.Reconnecting)
+}
+
+func textOr(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "—"
+	}
+	return s
+}
+
+func wattsText(opt anker.OptFloat) string {
+	if !opt.Set || opt.Value == nil {
+		return "--"
+	}
+	return fmt.Sprintf("%.1f", *opt.Value)
+}
+
+func voltsText(opt anker.OptFloat) string {
+	if !opt.Set || opt.Value == nil {
+		return "--V"
+	}
+	return fmt.Sprintf("%.1fV", *opt.Value)
+}
+
+func ampsText(opt anker.OptFloat) string {
+	if !opt.Set || opt.Value == nil {
+		return "--A"
+	}
+	return fmt.Sprintf("%.2fA", *opt.Value)
+}
+
+func modeLabel(mode int) string {
+	switch mode {
+	case 0:
+		return "AI 模式"
+	case 1:
+		return "标准模式"
+	case 4:
+		return "自定义模式"
+	}
+	return "—"
+}
+
+func connectionText(s anker.Snapshot) string {
+	switch {
+	case s.SessionReady:
+		return "已连接"
+	case s.Reconnecting:
+		return "重连中"
+	case s.Linked:
+		return "连接中"
+	}
+	return "未连接"
+}
