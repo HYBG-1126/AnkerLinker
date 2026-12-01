@@ -1,9 +1,10 @@
 # AnkerLinker · 安克万连
 
-基于蓝牙发现并控制附近安克（Anker）设备的 macOS 菜单栏应用，使用 **Go + MyGo v0.10 原生 UI** 实现，蓝牙经 Swift CoreBluetooth 原生模块接入。
+纯 vibe-coding 项目, 基于蓝牙,有线发现并控制附近安克（Anker）设备的 macOS 应用，使用 **Go + MyGo v0.10 原生 UI** 实现，蓝牙经 Swift CoreBluetooth 原生模块接入。
 
 - **macOS 菜单栏常驻**：启动后弹出控制面板并锚定在屏幕右上角，面板失焦自动收起，点击菜单栏图标再次弹出
 - **多设备管理**：首页为已添加设备列表，可同时连接多台充电器，各设备独立会话、独立遥测，卡片实时显示状态与总功率
+- **雷电扩展坞支持**：自动识别接入的安克雷电/USB4 扩展坞（如 Prime Docking Station），首页「外接设备」区显示连接状态、链路速率、固件与系统供电，详情页可看端口状态
 - **三层页面结构**：设备列表 → 设备详情 → 设备设置，对齐移动端安克 App 的信息架构
 - **真实 A2687 遥测**：连接 160W Prime Charger 后自动完成 ECDH + AES-GCM 握手，实时读取 C1/C2/C3 电压、电流、功率与总功率
 - **真实设备控制**：端口开关、充电模式、屏幕亮度、熄屏时间、屏幕旋转等设置直接下发到设备
@@ -52,9 +53,10 @@ xattr -dr com.apple.quarantine /Applications/AnkerLinker.app
 
 | 层级 | 页面 | 内容 |
 | --- | --- | --- |
-| 1 | 我的设备（devices.go） | 底部 Tab 栏（设备 / 我的），已添加设备卡片列表（名称、连接状态、总功率、端口摘要），右上角 `+` 扫描附近设备添加 |
+| 1 | 我的设备（devices.go） | 底部 Tab 栏（设备 / 我的），已添加设备卡片列表（名称、连接状态、总功率、端口摘要），右上角 `+` 扫描附近设备添加；接有安克雷电扩展坞时显示「外接设备」区（dockCard） |
 | 1 | 我的（profile.go） | 用户头、安克官方商城横幅、帮助和反馈 / 用户手册 / 设置 / 关于等菜单 |
 | 2 | 设备详情（device.go） | 产品主图与充电线、端口功率汇总、实时数据曲线、端口控制、充电模式 |
+| 2 | 扩展坞详情（dockpage.go） | 连接信息（模式、链路速率、固件、设备 ID）、雷电端口状态、系统供电瓦数；数据经 `system_profiler` 每 5 秒刷新 |
 | 3 | 设备设置（settings.go） | 充电模式、屏幕亮度、熄屏时间、屏幕旋转、实验室功能、屏保设置、协议管理、设备名称、SN（可复制）、固件升级、恢复默认设置、删除设备 |
 | - | 实时数据（realtime.go） | 总输出曲线与各端口曲线 |
 | - | 连接日志（logs.go） | 会话、协议与错误日志，可复制，自动跟随末尾 |
@@ -82,6 +84,7 @@ xattr -dr com.apple.quarantine /Applications/AnkerLinker.app
 ├── internal/
 │   ├── anker/              # 协议核心：帧编解码、TLV、ECDH、AES-GCM、会话、控制器
 │   ├── app/                # MyGo 原生 UI：主题、图标、组件与全部页面
+│   ├── dock/               # 雷电/USB4 扩展坞与供电信息读取（system_profiler 轮询）
 │   ├── store/              # prefs.json 读写
 │   └── assets/             # 产品图、线缆图、Logo、菜单栏模板图标（go:embed）
 ├── modules/ble/            # 蓝牙原生模块：Go 接口 + Swift CoreBluetooth 实现

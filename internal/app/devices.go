@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ankerlinker/internal/anker"
+	"ankerlinker/internal/dock"
 )
 
 func (a *App) devicesTab(c *ui.Context) {
@@ -20,11 +21,17 @@ func (a *App) devicesTab(c *ui.Context) {
 					a.openAdd(c)
 				}
 			})
-			if len(s.Devices) == 0 {
+			if len(s.Devices) == 0 && len(a.dockSnap) == 0 {
 				a.emptyState(c)
 			} else {
 				for _, ds := range s.Devices {
 					a.deviceCard(c, ds)
+				}
+			}
+			if len(a.dockSnap) > 0 {
+				a.sectionTitle(c, "外接设备")
+				for _, dk := range a.dockSnap {
+					a.dockCard(c, dk)
 				}
 			}
 			if s.StatusText != "" {
@@ -94,6 +101,64 @@ func (a *App) portChip(c *ui.Context, p anker.PortView) {
 		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		ui.Text(c, p.ID).FontSize(11).FontWeight(600).TextColor(fg)
 	})
+}
+
+// dockCard is one Thunderbolt dock of the 外接设备 section.
+func (a *App) dockCard(c *ui.Context, dk dock.Info) {
+	card := ui.ButtonBase(c).FillWidth().Height(108).Radius(24).Background(colSurface).Border(1, colLine)
+	if card.Hovered() {
+		card.Shadow(0, 8, 20, 0, colShadow)
+	}
+	card.Children(func() {
+		ui.Row(c).FillWidth().Padding(16, 18).Gap(14).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(52, 52).Radius(16).Background(colSoft).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				a.icon(c, "monitor", 26, colDeep)
+			})
+			ui.Column(c).Grow(1).Gap(6).Children(func() {
+				ui.Text(c, dockShortName(dk.Name)).FillWidth().FontSize(17).FontWeight(600).
+					TextColor(colInk).Ellipsis("…").SingleLine()
+				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+					a.icon(c, "monitor", 14, colDeep)
+					sub := "已连接"
+					if speed := dk.UpstreamSpeed(); speed != "" {
+						sub += " · " + speed
+					}
+					ui.Text(c, sub).FontSize(13).TextColor(colInkSoft)
+					if dk.Watts > 0 {
+						ui.Spacer(c)
+						ui.Text(c, fmt.Sprintf("%d W", dk.Watts)).
+							FontSize(13).FontWeight(600).TextColor(colDeep)
+					}
+				})
+				ui.Row(c).Gap(6).Children(func() {
+					if dk.Mode != "" {
+						a.chip(c, dk.Mode, colLine, colSub)
+					}
+					if dk.Firmware != "" {
+						a.chip(c, "固件 "+dk.Firmware, colLine, colSub)
+					}
+					if n := downstreamCount(dk); n > 0 {
+						a.chip(c, fmt.Sprintf("雷电口 ×%d", n), colLine, colSub)
+					}
+				})
+			})
+			a.icon(c, "chevronRight", 18, colSub)
+		})
+	})
+	if card.Clicked() {
+		a.selID = dk.UID
+		a.open(pageDock)
+	}
+}
+
+func downstreamCount(dk dock.Info) int {
+	n := 0
+	for _, p := range dk.Ports {
+		if !p.Upstream {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *App) emptyState(c *ui.Context) {

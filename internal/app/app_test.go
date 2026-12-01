@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ankerlinker/internal/anker"
+	"ankerlinker/internal/dock"
 	"ankerlinker/internal/store"
 )
 
@@ -55,6 +56,18 @@ func optFloat(v float64) anker.OptFloat {
 	return anker.OptFloat{Set: true, Value: &v}
 }
 
+type fakeDocks struct {
+	snap     []dock.Info
+	onChange func()
+	starts   int
+	stops    int
+}
+
+func (f *fakeDocks) Snapshot() []dock.Info    { return f.snap }
+func (f *fakeDocks) SetOnChange(fn func())    { f.onChange = fn }
+func (f *fakeDocks) Start()                   { f.starts++ }
+func (f *fakeDocks) Stop()                    { f.stops++ }
+
 func optString(v string) anker.OptString {
 	return anker.OptString{Set: true, Value: &v}
 }
@@ -96,13 +109,27 @@ func newTestApp(t *testing.T, snap anker.Snapshot) (*App, *fakeDevice) {
 	t.Helper()
 	st := store.Open(filepath.Join(t.TempDir(), "prefs.json"))
 	f := &fakeDevice{snap: snap}
-	a := New(f, st)
+	a := New(f, &fakeDocks{}, st)
 	a.loadAssets()
 	a.snap = snap
 	if len(snap.Devices) > 0 {
 		a.selID = snap.Devices[0].ID
 	}
 	return a, f
+}
+
+func dockSnap() []dock.Info {
+	return []dock.Info{{
+		UID: "tb-1", Name: "Prime Docking Station (14-in-1, 8K, Thunderbolt 5)",
+		Vendor: "Anker", Mode: "USB4", DeviceID: "0x83B5", VendorID: "0x291A",
+		Firmware: "62.1", Route: "1", Watts: 140,
+		Ports: []dock.Port{
+			{Upstream: true, Status: "已连接", Speed: "40 Gb/s", Micro: "1.9.0"},
+			{Index: 2, Status: "空闲", Speed: "Up to 40 Gb/s", Micro: "1.9.0"},
+			{Index: 3, Status: "空闲", Speed: "Up to 40 Gb/s", Micro: "1.9.0"},
+			{Index: 4, Status: "空闲", Speed: "Up to 40 Gb/s", Micro: "1.9.0"},
+		},
+	}}
 }
 
 func TestEveryPageFrames(t *testing.T) {
@@ -122,7 +149,7 @@ func TestEveryPageFrames(t *testing.T) {
 				tt.Frame()
 			}
 			a.tab = 0
-			for _, p := range []pageID{pageDevice, pageRealtime, pageSettings, pageLogs} {
+			for _, p := range []pageID{pageDevice, pageRealtime, pageSettings, pageLogs, pageDock} {
 				a.page = p
 				tt.Frame()
 			}
@@ -206,6 +233,41 @@ func TestDeviceCardOpensDetail(t *testing.T) {
 	}
 	if a.selID != "dev-1" {
 		t.Fatalf("选中设备 = %q, want dev-1", a.selID)
+	}
+}
+
+func TestDockCardOpensDockPage(t *testing.T) {
+	a, _ := newTestApp(t, offlineSnap())
+	f := &fakeDocks{snap: dockSnap()}
+	a.docks = f
+	a.refresh()
+	tt := ui.NewTester(a.view, 380, 660)
+	a.page = pageDevices
+	tt.Frame()
+	// 没有充电器时，外接设备标题行下第一张就是扩展坞卡片。
+	tt.ClickAt(190, 120)
+	tt.Frame()
+	if a.page != pageDock {
+		t.Fatalf("点击扩展坞卡片后 page = %d, want %d", a.page, pageDock)
+	}
+	if a.selID != "tb-1" {
+		t.Fatalf("选中设备 = %q, want tb-1", a.selID)
+	}
+
+	// 详情页三帧都渲染：连接、端口、供电。
+	a.page = pageDock
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("扩展坞详情页未停稳")
+	}
+
+	// 扩展坞被拔掉后详情页给出断开状态而不是空白。
+	a.docks = &fakeDocks{}
+	a.refresh()
+	a.page = pageDock
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("断开状态的扩展坞页未停稳")
 	}
 }
 

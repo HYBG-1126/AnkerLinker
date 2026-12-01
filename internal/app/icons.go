@@ -10,6 +10,7 @@ import (
 // The stroke icons of qml/Icon.qml, at 24×24, as an SVG each.
 var iconPaths = map[string][]string{
 	"bluetooth":   {"M8 7.5l8 8-4 3V4l4 3-8 8"},
+	"monitor":     {"M4.5 4.5h15v10h-15z", "M12 14.5v4", "M9 18.5h6"},
 	"chevronRight": {"M9 5l7 7-7 7"},
 	"back":        {"M15 5l-7 7 7 7"},
 	"clock":       {"M3.8 12a8.2 8.2 0 1 0 16.4 0a8.2 8.2 0 1 0-16.4 0", "M12 7.5v5l3 1.8"},

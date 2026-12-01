@@ -19,6 +19,8 @@ func (a *App) view(c *ui.Context) {
 			a.settingsPage(c)
 		case pageLogs:
 			a.logsPage(c)
+		case pageDock:
+			a.dockPage(c)
 		}
 	})
 }

@@ -12,6 +12,7 @@ import (
 
 	"ankerlinker/internal/anker"
 	"ankerlinker/internal/assets"
+	"ankerlinker/internal/dock"
 	"ankerlinker/internal/store"
 )
 
@@ -35,6 +36,15 @@ type device interface {
 	SetPortTimerOn(id string, index int, on bool)
 }
 
+// dockSource is the dock reader the interface shows beside the chargers.
+// The real one is *dock.Controller; tests give a fake.
+type dockSource interface {
+	Snapshot() []dock.Info
+	SetOnChange(func())
+	Start()
+	Stop()
+}
+
 type pageID int
 
 const (
@@ -43,17 +53,22 @@ const (
 	pageRealtime
 	pageSettings
 	pageLogs
+	pageDock
 )
 
 // App is the state the window's view reads and its handlers change.
 type App struct {
-	dev  device
-	st   *store.Store
-	tray *mygo.Tray
-	win  *mygo.Window
+	dev   device
+	docks dockSource
+	st    *store.Store
+	tray  *mygo.Tray
+	win   *mygo.Window
 
 	snap anker.Snapshot
-	// selID is the charger the detail, realtime, settings and logs pages show.
+	// dockSnap is the Thunderbolt docks the system currently reports.
+	dockSnap []dock.Info
+	// selID is the charger or dock the detail, realtime, settings and logs
+	// pages show.
 	selID string
 
 	page pageID
@@ -85,9 +100,10 @@ type App struct {
 	version string
 }
 
-// New builds the app around a charger controller and the preferences store.
-func New(dev device, st *store.Store) *App {
-	return &App{dev: dev, st: st, version: "0.1.0"}
+// New builds the app around a charger controller, a dock reader and the
+// preferences store.
+func New(dev device, docks dockSource, st *store.Store) *App {
+	return &App{dev: dev, docks: docks, st: st, version: "0.1.0"}
 }
 
 // Run creates the tray icon and the floating panel, then runs the app.
@@ -96,7 +112,10 @@ func (a *App) Run() {
 		mygo.App.SetName("AnkerLinker")
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 		mygo.App.OnWindowAllClosed(func() {})
-		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { a.dev.Stop() })
+		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+			a.dev.Stop()
+			a.docks.Stop()
+		})
 
 		if v := mygo.App.Version(); v != "" {
 			a.version = v
@@ -109,7 +128,11 @@ func (a *App) Run() {
 		a.dev.SetOnChange(func() {
 			a.win.Update(func() { a.refresh() })
 		})
+		a.docks.SetOnChange(func() {
+			a.win.Update(func() { a.refresh() })
+		})
 		a.dev.Start()
+		a.docks.Start()
 		time.AfterFunc(400*time.Millisecond, func() {
 			a.win.Update(func() { a.show() })
 		})
@@ -199,11 +222,17 @@ func (a *App) show() {
 	a.win.Focus()
 }
 
-// refresh takes the controller's state for the next frame.
+// refresh takes the controllers' state for the next frame.
 func (a *App) refresh() {
 	a.snap = a.dev.Snapshot()
-	if a.selID == "" && len(a.snap.Devices) > 0 {
-		a.selID = a.snap.Devices[0].ID
+	a.dockSnap = a.docks.Snapshot()
+	if a.selID == "" {
+		switch {
+		case len(a.snap.Devices) > 0:
+			a.selID = a.snap.Devices[0].ID
+		case len(a.dockSnap) > 0:
+			a.selID = a.dockSnap[0].UID
+		}
 	}
 	if a.tray != nil {
 		a.tray.SetToolTip(a.trayTip())
@@ -240,6 +269,7 @@ func (a *App) trayTip() string {
 
 func (a *App) quit() {
 	a.dev.Stop()
+	a.docks.Stop()
 	mygo.App.Quit()
 }
 
@@ -258,6 +288,25 @@ func (a *App) cur() anker.DeviceSnapshot {
 		}
 	}
 	return anker.DeviceSnapshot{}
+}
+
+// curDock is the Thunderbolt dock the detail page shows; the zero value
+// stands in when the selection is not a dock or is unplugged.
+func (a *App) curDock() dock.Info {
+	for _, d := range a.dockSnap {
+		if d.UID == a.selID {
+			return d
+		}
+	}
+	return dock.Info{}
+}
+
+// dockShortName trims the parenthesised model suffix from a dock's name.
+func dockShortName(name string) string {
+	if i := strings.Index(name, " ("); i > 0 {
+		return name[:i]
+	}
+	return name
 }
 
 // online reports whether one charger's data can be trusted right now.

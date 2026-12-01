@@ -9,6 +9,7 @@ import (
 
 	"ankerlinker/internal/anker"
 	"ankerlinker/internal/app"
+	"ankerlinker/internal/dock"
 	"ankerlinker/internal/store"
 	"ankerlinker/modules/ble"
 )
@@ -35,5 +36,6 @@ func main() {
 		panic(err)
 	}
 	dev := anker.New(central, st, filepath.Join(logDir, "connection.log"))
-	app.New(dev, st).Run()
+	docks := dock.New()
+	app.New(dev, docks, st).Run()
 }
