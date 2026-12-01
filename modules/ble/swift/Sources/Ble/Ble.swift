@@ -5,9 +5,9 @@ public func makeCentral() throws -> any Central {
     return CentralImpl()
 }
 
-/// One CBCentralManager, one connection at a time. All CoreBluetooth work
-/// runs on one serial queue; the Events stream is a plain AsyncThrowingStream
-/// that any thread may yield to.
+/// One CBCentralManager driving several connections at once. All
+/// CoreBluetooth work runs on one serial queue; the Events stream is a plain
+/// AsyncThrowingStream that any thread may yield to.
 final class CentralImpl: NSObject, Central, @unchecked Sendable {
     private let queue = DispatchQueue(label: "ankerlinker.ble")
     private let lock = NSLock()
@@ -16,7 +16,7 @@ final class CentralImpl: NSObject, Central, @unchecked Sendable {
     private var generation = 0
 
     private var known: [UUID: CBPeripheral] = [:]
-    private var active: CBPeripheral?
+    private var connections: [UUID: CBPeripheral] = [:]
     private var scanRequested = false
     private var scanServices: [CBUUID]?
 
@@ -98,45 +98,42 @@ final class CentralImpl: NSObject, Central, @unchecked Sendable {
             throw NSError(domain: "Ble", code: 1, userInfo: [NSLocalizedDescriptionKey: "无效的设备标识"])
         }
         try queue.sync {
-            if let p = active {
-                if p.identifier == uuid, p.state == .connected {
+            if let p = connections[uuid] {
+                if p.state == .connected {
                     emit(connectedEvent(p))
                     return
                 }
-                manager.cancelPeripheralConnection(p)
-                active = nil
+                if p.state == .connecting { return }
             }
             let peripheral = known[uuid] ?? manager.retrievePeripherals(withIdentifiers: [uuid]).first
             guard let peripheral else {
                 throw NSError(domain: "Ble", code: 2, userInfo: [NSLocalizedDescriptionKey: "未找到该设备，请重新扫描"])
             }
             known[uuid] = peripheral
-            active = peripheral
+            connections[uuid] = peripheral
+            peripheral.delegate = self
             manager.connect(peripheral, options: nil)
         }
     }
 
-    func disconnect() throws {
+    func disconnect(id: String) throws {
+        guard let uuid = UUID(uuidString: id) else { return }
         queue.sync {
-            guard let p = active else { return }
+            guard let p = connections[uuid] else { return }
             manager.cancelPeripheralConnection(p)
         }
     }
 
-    func discoverServices() throws {
+    func discoverServices(id: String) throws {
         try queue.sync {
-            guard let p = active, p.state == .connected else {
-                throw NSError(domain: "Ble", code: 3, userInfo: [NSLocalizedDescriptionKey: "设备未连接"])
-            }
+            let p = try connectedPeripheral(id)
             p.discoverServices(nil)
         }
     }
 
-    func discoverDetails(serviceUUID: String) throws {
+    func discoverDetails(id: String, serviceUUID: String) throws {
         try queue.sync {
-            guard let p = active, p.state == .connected else {
-                throw NSError(domain: "Ble", code: 3, userInfo: [NSLocalizedDescriptionKey: "设备未连接"])
-            }
+            let p = try connectedPeripheral(id)
             guard let service = p.services?.first(where: { $0.uuid.uuidString.caseInsensitiveCompare(serviceUUID) == .orderedSame }) else {
                 throw NSError(domain: "Ble", code: 4, userInfo: [NSLocalizedDescriptionKey: "未找到服务 \(serviceUUID)"])
             }
@@ -144,17 +141,17 @@ final class CentralImpl: NSObject, Central, @unchecked Sendable {
         }
     }
 
-    func setNotify(serviceUUID: String, charUUID: String, enable: Bool) throws {
+    func setNotify(id: String, serviceUUID: String, charUUID: String, enable: Bool) throws {
         try queue.sync {
-            let ch = try characteristic(serviceUUID, charUUID)
-            ch.service?.peripheral?.setNotifyValue(enable, for: ch)
+            let (p, ch) = try characteristic(id, serviceUUID, charUUID)
+            p.setNotifyValue(enable, for: ch)
         }
     }
 
-    func write(serviceUUID: String, charUUID: String, data: Data, withResponse: Bool) throws {
+    func write(id: String, serviceUUID: String, charUUID: String, data: Data, withResponse: Bool) throws {
         try queue.sync {
-            let ch = try characteristic(serviceUUID, charUUID)
-            ch.service?.peripheral?.writeValue(
+            let (p, ch) = try characteristic(id, serviceUUID, charUUID)
+            p.writeValue(
                 data,
                 for: ch,
                 type: withResponse ? .withResponse : .withoutResponse
@@ -166,7 +163,10 @@ final class CentralImpl: NSObject, Central, @unchecked Sendable {
         queue.sync {
             scanRequested = false
             manager.stopScan()
-            if let p = active { manager.cancelPeripheralConnection(p) }
+            for p in connections.values {
+                manager.cancelPeripheralConnection(p)
+            }
+            connections.removeAll()
             lock.lock()
             let cont = continuation
             continuation = nil
@@ -182,15 +182,22 @@ final class CentralImpl: NSObject, Central, @unchecked Sendable {
         manager.scanForPeripherals(withServices: scanServices, options: nil)
     }
 
-    private func characteristic(_ serviceUUID: String, _ charUUID: String) throws -> CBCharacteristic {
-        guard let p = active, p.state == .connected else {
+    private func connectedPeripheral(_ id: String) throws -> CBPeripheral {
+        guard let uuid = UUID(uuidString: id),
+              let p = connections[uuid],
+              p.state == .connected else {
             throw NSError(domain: "Ble", code: 3, userInfo: [NSLocalizedDescriptionKey: "设备未连接"])
         }
+        return p
+    }
+
+    private func characteristic(_ id: String, _ serviceUUID: String, _ charUUID: String) throws -> (CBPeripheral, CBCharacteristic) {
+        let p = try connectedPeripheral(id)
         guard let service = p.services?.first(where: { $0.uuid.uuidString.caseInsensitiveCompare(serviceUUID) == .orderedSame }),
               let ch = service.characteristics?.first(where: { $0.uuid.uuidString.caseInsensitiveCompare(charUUID) == .orderedSame }) else {
             throw NSError(domain: "Ble", code: 4, userInfo: [NSLocalizedDescriptionKey: "未找到特征值 \(charUUID)"])
         }
-        return ch
+        return (p, ch)
     }
 
     private func connectedEvent(_ p: CBPeripheral) -> Event {
@@ -230,20 +237,21 @@ extension CentralImpl: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        active = peripheral
+        connections[peripheral.identifier] = peripheral
+        known[peripheral.identifier] = peripheral
         peripheral.delegate = self
         emit(connectedEvent(peripheral))
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        if active?.identifier == peripheral.identifier { active = nil }
+        connections.removeValue(forKey: peripheral.identifier)
         var e = failure(error ?? NSError(domain: "Ble", code: 5, userInfo: [NSLocalizedDescriptionKey: "连接失败"]))
         e.id = peripheral.identifier.uuidString
         emit(e)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        if active?.identifier == peripheral.identifier { active = nil }
+        connections.removeValue(forKey: peripheral.identifier)
         emit(Event(
             kind: .kindDisconnected,
             state: Self.mapState(central.state),

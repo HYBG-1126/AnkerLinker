@@ -1,15 +1,18 @@
 package app
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
+
+	"ankerlinker/internal/anker"
 )
 
 func (a *App) devicesTab(c *ui.Context) {
 	s := a.snap
 	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).FillWidth().Padding(16).Gap(16).Children(func() {
+		ui.Column(c).FillWidth().Padding(16).Gap(12).Children(func() {
 			ui.Row(c).FillWidth().Height(36).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "我的设备").FontSize(24).FontWeight(600).TextColor(colInk)
 				ui.Spacer(c)
@@ -17,20 +20,21 @@ func (a *App) devicesTab(c *ui.Context) {
 					a.openAdd(c)
 				}
 			})
-			if s.Paired {
-				a.deviceCard(c)
-			} else {
+			if len(s.Devices) == 0 {
 				a.emptyState(c)
+			} else {
+				for _, ds := range s.Devices {
+					a.deviceCard(c, ds)
+				}
 			}
-			if s.Paired && !online(s) && s.StatusText != "" {
+			if s.StatusText != "" {
 				a.footnote(c, s.StatusText)
 			}
 		})
 	})
 }
 
-func (a *App) deviceCard(c *ui.Context) {
-	s := a.snap
+func (a *App) deviceCard(c *ui.Context, ds anker.DeviceSnapshot) {
 	card := ui.ButtonBase(c).FillWidth().Height(128).Radius(24).Background(colSurface).Border(1, colLine)
 	if card.Hovered() {
 		card.Shadow(0, 8, 20, 0, colShadow)
@@ -38,43 +42,58 @@ func (a *App) deviceCard(c *ui.Context) {
 	card.Children(func() {
 		ui.Row(c).FillWidth().Padding(18).Gap(16).AlignItems(ui.Center).Children(func() {
 			if a.imgThumb != nil {
-				ui.Image(c, a.imgThumb).Size(80, 98).Fit(ui.Contain)
+				ui.Image(c, a.imgThumb).Size(64, 78).Fit(ui.Contain)
 			}
 			ui.Column(c).Grow(1).Gap(6).Children(func() {
-				name := s.DisplayName
-				if !s.HasDevice {
-					name = "Anker 充电器"
-				}
 				nameColor := colSub
-				if online(s) {
+				if online(ds) {
 					nameColor = colInk
 				}
-				ui.Text(c, name).FillWidth().FontSize(17).FontWeight(600).TextColor(nameColor).Ellipsis("…").SingleLine()
+				ui.Text(c, ds.DisplayName).FillWidth().FontSize(17).FontWeight(600).
+					TextColor(nameColor).Ellipsis("…").SingleLine()
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 					tint := colSub
-					if online(s) {
+					if online(ds) {
 						tint = colDeep
 					}
 					a.icon(c, "bluetooth", 15, tint)
 					statusColor := colSub
-					if online(s) {
+					if online(ds) {
 						statusColor = colInkSoft
 					}
-					ui.Text(c, connectionText(s)).FontSize(13).TextColor(statusColor)
+					ui.Text(c, connectionText(ds)).FontSize(13).TextColor(statusColor)
+					if ds.SessionReady && ds.TotalPower.Set && ds.TotalPower.Value != nil {
+						ui.Spacer(c)
+						ui.Text(c, fmt.Sprintf("%.1f W", *ds.TotalPower.Value)).
+							FontSize(13).FontWeight(600).TextColor(colDeep)
+					}
+				})
+				ui.Row(c).Gap(6).Children(func() {
+					for _, p := range ds.Ports {
+						a.portChip(c, p)
+					}
 				})
 			})
-			if s.HasDevice {
-				a.icon(c, "chevronRight", 18, colSub)
-			}
+			a.icon(c, "chevronRight", 18, colSub)
 		})
 	})
 	if card.Clicked() {
-		if s.HasDevice {
-			a.open(pageDevice)
-		} else {
-			c.Toast("正在搜索充电器，稍后可进入详情")
-		}
+		a.selID = ds.ID
+		a.open(pageDevice)
 	}
+}
+
+func (a *App) portChip(c *ui.Context, p anker.PortView) {
+	bg, fg := colLine, colSub
+	if p.Plugged {
+		bg, fg = colSoft, colDeep
+	} else if p.OutputOn {
+		bg, fg = colSoft, colInkSoft
+	}
+	ui.Box(c).Height(20).Padding(0, 8).Radius(10).Background(bg).
+		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Text(c, p.ID).FontSize(11).FontWeight(600).TextColor(fg)
+	})
 }
 
 func (a *App) emptyState(c *ui.Context) {
@@ -104,7 +123,7 @@ func (a *App) openAdd(c *ui.Context) {
 
 func (a *App) addSheet(c *ui.Context) {
 	s := a.snap
-	showAdded := s.Paired && s.HasDevice
+	added := len(s.Devices)
 	ui.Modal(c, &a.addOpen, func() {
 		ui.Column(c).Width(300).Gap(12).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
@@ -113,12 +132,13 @@ func (a *App) addSheet(c *ui.Context) {
 					a.addOpen = false
 				}
 			})
-			if showAdded {
+			for _, ds := range s.Devices {
 				a.listRow(c, listRowOpts{
-					icon: "bluetooth", label: s.DisplayName,
-					subtitle:   "已添加 · " + connectionText(s),
+					icon: "bluetooth", label: ds.DisplayName,
+					subtitle:   "已添加 · " + connectionText(ds),
 					labelColor: colDeep, chevron: false,
 					onClick: func() {
+						a.selID = ds.ID
 						a.addOpen = false
 						a.open(pageDevice)
 					},
@@ -126,12 +146,12 @@ func (a *App) addSheet(c *ui.Context) {
 			}
 			nearby := make([]nearbyRow, 0, len(s.Nearby))
 			for _, n := range s.Nearby {
-				if showAdded && n.Added {
+				if n.Added {
 					continue
 				}
 				nearby = append(nearby, nearbyRow{n.ID, n.Name, n.AdvertisedName, n.RSSI})
 			}
-			if !showAdded && len(nearby) == 0 {
+			if added == 0 && len(nearby) == 0 {
 				text := "未发现附近的设备\n请确认充电器已接通电源后重新搜索"
 				if s.Scanning {
 					text = "正在搜索附近的充电器…\n请确认充电器已接通电源"

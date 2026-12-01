@@ -15,24 +15,24 @@ import (
 	"ankerlinker/internal/store"
 )
 
-// device is the charger controller the interface drives. The real one is
-// *anker.Controller; tests give a fake.
+// device is the multi-charger controller the interface drives. The real one
+// is *anker.Controller; tests give a fake.
 type device interface {
 	Snapshot() anker.Snapshot
 	SetOnChange(func())
 	Start()
 	Stop()
 	ScanNow()
-	ConnectNow()
+	ConnectDevice(id string)
 	ConnectToNearby(id string)
-	DisconnectDevice()
-	ForgetDevice()
-	SetCustomName(name string)
-	SetPortPower(index int, on bool) bool
-	SetPortTimer(index, seconds int) bool
-	SetChargingMode(mode int) bool
-	SetSetting(kind string, value int) bool
-	SetPortTimerOn(index int, on bool)
+	DisconnectDevice(id string)
+	ForgetDevice(id string)
+	SetCustomName(id string, name string)
+	SetPortPower(id string, index int, on bool) bool
+	SetPortTimer(id string, index, seconds int) bool
+	SetChargingMode(id string, mode int) bool
+	SetSetting(id string, kind string, value int) bool
+	SetPortTimerOn(id string, index int, on bool)
 }
 
 type pageID int
@@ -53,6 +53,8 @@ type App struct {
 	win  *mygo.Window
 
 	snap anker.Snapshot
+	// selID is the charger the detail, realtime, settings and logs pages show.
+	selID string
 
 	page pageID
 	tab  int // 0 设备, 1 我的
@@ -200,19 +202,37 @@ func (a *App) show() {
 // refresh takes the controller's state for the next frame.
 func (a *App) refresh() {
 	a.snap = a.dev.Snapshot()
+	if a.selID == "" && len(a.snap.Devices) > 0 {
+		a.selID = a.snap.Devices[0].ID
+	}
 	if a.tray != nil {
 		a.tray.SetToolTip(a.trayTip())
 	}
 }
 
 func (a *App) trayTip() string {
-	s := a.snap
+	total := 0.0
+	anyReady, anyReconnecting, anyLinked := false, false, false
+	for _, d := range a.snap.Devices {
+		if d.SessionReady {
+			anyReady = true
+			if d.TotalPower.Set && d.TotalPower.Value != nil {
+				total += *d.TotalPower.Value
+			}
+		}
+		if d.Reconnecting {
+			anyReconnecting = true
+		}
+		if d.Linked {
+			anyLinked = true
+		}
+	}
 	switch {
-	case s.SessionReady && s.TotalPower.Set && s.TotalPower.Value != nil:
-		return fmt.Sprintf("AnkerLinker · %.1f W", *s.TotalPower.Value)
-	case s.Reconnecting:
+	case anyReady:
+		return fmt.Sprintf("AnkerLinker · %.1f W", total)
+	case anyReconnecting:
 		return "AnkerLinker · 重连中"
-	case s.Linked:
+	case anyLinked:
 		return "AnkerLinker · 连接中"
 	}
 	return "AnkerLinker"
@@ -229,9 +249,20 @@ func (a *App) hide() {
 	}
 }
 
-// online reports whether charger data can be trusted right now.
-func online(s anker.Snapshot) bool {
-	return s.HasDevice && (s.SessionReady || s.Reconnecting)
+// cur is the charger the detail pages show; the zero value stands in when
+// the selection is gone.
+func (a *App) cur() anker.DeviceSnapshot {
+	for _, d := range a.snap.Devices {
+		if d.ID == a.selID {
+			return d
+		}
+	}
+	return anker.DeviceSnapshot{}
+}
+
+// online reports whether one charger's data can be trusted right now.
+func online(ds anker.DeviceSnapshot) bool {
+	return ds.Linked || ds.SessionReady || ds.Reconnecting
 }
 
 func textOr(s string) string {
@@ -274,13 +305,13 @@ func modeLabel(mode int) string {
 	return "—"
 }
 
-func connectionText(s anker.Snapshot) string {
+func connectionText(ds anker.DeviceSnapshot) string {
 	switch {
-	case s.SessionReady:
+	case ds.SessionReady:
 		return "已连接"
-	case s.Reconnecting:
+	case ds.Reconnecting:
 		return "重连中"
-	case s.Linked:
+	case ds.Linked:
 		return "连接中"
 	}
 	return "未连接"

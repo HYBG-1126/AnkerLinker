@@ -28,18 +28,19 @@ var timerOptions = []struct {
 }
 
 func (a *App) showDevice() bool {
-	return a.snap.Linked || a.snap.Reconnecting
+	ds := a.cur()
+	return ds.Linked || ds.Reconnecting
 }
 
 func (a *App) currentPort() anker.PortView {
-	return a.snap.Ports[a.port]
+	return a.cur().Ports[a.port]
 }
 
 func (a *App) devicePage(c *ui.Context) {
-	s := a.snap
+	ds := a.cur()
 	title := "设备详情"
-	if s.HasDevice {
-		title = s.DisplayName
+	if ds.ID != "" {
+		title = ds.DisplayName
 	}
 	ui.Column(c).Fill().Children(func() {
 		a.header(c, title, func() {
@@ -53,7 +54,7 @@ func (a *App) devicePage(c *ui.Context) {
 		ui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).FillWidth().Padding(16).Gap(12).Children(func() {
 				a.hero(c)
-				if !a.showDevice() && len(s.Nearby) > 0 {
+				if !a.showDevice() && len(a.snap.Nearby) > 0 {
 					a.nearbyCard(c)
 				}
 				a.portSummary(c)
@@ -63,7 +64,7 @@ func (a *App) devicePage(c *ui.Context) {
 				a.portControl(c)
 				a.cardPad(c, 6, func() {
 					a.listRow(c, listRowOpts{
-						icon: "info", label: "充电模式", value: modeLabel(s.ChargingMode),
+						icon: "info", label: "充电模式", value: modeLabel(ds.ChargingMode),
 						onClick: func() {
 							if a.requireSession(c) {
 								a.modeOpen = true
@@ -83,7 +84,7 @@ func (a *App) devicePage(c *ui.Context) {
 
 // hero is the product stage, or the not-connected state when it stands in.
 func (a *App) hero(c *ui.Context) {
-	s := a.snap
+	ds := a.cur()
 	hero := ui.Box(c).
 		FillWidth().
 		Height(300).
@@ -107,14 +108,14 @@ func (a *App) hero(c *ui.Context) {
 					ui.Image(c, a.imgDevice).Fill().Fit(ui.Contain)
 				}
 				for i := range a.imgCables {
-					if a.imgCables[i] != nil && s.Ports[i].Plugged {
+					if a.imgCables[i] != nil && ds.Ports[i].Plugged {
 						ui.Image(c, a.imgCables[i]).Fill().Fit(ui.Contain)
 					}
 				}
 			})
 
 			output := "无输出"
-			if ids := a.pluggedIDs(); len(ids) > 0 {
+			if ids := pluggedIDs(ds); len(ids) > 0 {
 				output = "输出中 " + strings.Join(ids, " ")
 			}
 			chip := ui.Row(c).Height(30).Padding(0, 12).Gap(4).AlignItems(ui.Center).
@@ -135,17 +136,17 @@ func (a *App) hero(c *ui.Context) {
 			})
 			if fab.Clicked() {
 				switch {
-				case s.Reconnecting && !s.SessionReady:
+				case ds.Reconnecting && !ds.SessionReady:
 					c.Toast("正在自动重连充电器…")
-				case s.Linked:
-					if s.SessionReady {
+				case ds.Linked:
+					if ds.SessionReady {
 						c.Toast("蓝牙已连接")
 					} else {
-						c.Toast(textOr(s.StatusText))
+						c.Toast(textOr(ds.StatusText))
 					}
 				default:
-					a.dev.ConnectNow()
-					c.Toast("正在寻找充电器…")
+					a.dev.ConnectDevice(ds.ID)
+					c.Toast("正在连接充电器…")
 				}
 			}
 			return
@@ -157,11 +158,11 @@ func (a *App) hero(c *ui.Context) {
 				a.icon(c, "bluetooth", 28, colDeep)
 			})
 			label := "未连接设备"
-			if s.Reconnecting {
+			if ds.Reconnecting {
 				label = "正在重连充电器"
 			}
 			ui.Text(c, label).FontSize(15).FontWeight(600).TextColor(colInk).Margin(0, 6, 0, 0)
-			ui.Text(c, s.StatusText).FillWidth().FontSize(12).TextColor(colSub).TextAlign(ui.Center).Wrap()
+			ui.Text(c, ds.StatusText).FillWidth().FontSize(12).TextColor(colSub).TextAlign(ui.Center).Wrap()
 		})
 	})
 }
@@ -173,8 +174,9 @@ func optText(o anker.OptString) string {
 	return *o.Value
 }
 
-func (a *App) pluggedIDs() []string {	var ids []string
-	for _, p := range a.snap.Ports {
+func pluggedIDs(ds anker.DeviceSnapshot) []string {
+	var ids []string
+	for _, p := range ds.Ports {
 		if p.Plugged {
 			ids = append(ids, p.ID)
 		}
@@ -182,17 +184,17 @@ func (a *App) pluggedIDs() []string {	var ids []string
 	return ids
 }
 
-// nearbyCard lists the chargers seen while the device is not connected.
+// nearbyCard lists the chargers seen while this device is not connected.
 func (a *App) nearbyCard(c *ui.Context) {
-	s := a.snap
+	nearby := a.snap.Nearby
 	a.cardPad(c, 8, func() {
 		ui.Text(c, "附近的安克设备").FontSize(13).FontWeight(600).TextColor(colInkSoft).Margin(0, 0, 0, 4)
-		for i, n := range s.Nearby {
+		for i, n := range nearby {
 			n := n
 			a.listRow(c, listRowOpts{
 				icon: "bluetooth", label: n.Name, subtitle: n.AdvertisedName,
 				value: itoaDBm(n.RSSI), labelColor: colDeep,
-				divider: i < len(s.Nearby)-1,
+				divider: i < len(nearby)-1,
 				onClick: func() {
 					c.Toast("正在连接 " + n.Name + " …")
 					a.dev.ConnectToNearby(n.ID)
@@ -203,10 +205,10 @@ func (a *App) nearbyCard(c *ui.Context) {
 }
 
 func (a *App) portSummary(c *ui.Context) {
-	s := a.snap
+	ds := a.cur()
 	a.cardPad(c, 8, func() {
 		ui.Row(c).FillWidth().Children(func() {
-			for i, p := range s.Ports {
+			for i, p := range ds.Ports {
 				i, p := i, p
 				item := ui.ButtonBase(c).Grow(1).Height(86).Radius(14)
 				if a.port == i {
@@ -238,7 +240,7 @@ func (a *App) portSummary(c *ui.Context) {
 }
 
 func (a *App) realtimeRow(c *ui.Context) {
-	s := a.snap
+	ds := a.cur()
 	row := ui.ButtonBase(c).FillWidth().Height(28).Radius(8)
 	if row.Hovered() {
 		row.Opacity(0.7)
@@ -248,13 +250,13 @@ func (a *App) realtimeRow(c *ui.Context) {
 			ui.Text(c, "实时数据").FontSize(15).FontWeight(600).TextColor(colInk)
 			label, bg, fg := "连接中", colLine, colSub
 			switch {
-			case s.SessionReady:
+			case ds.SessionReady:
 				label, bg, fg = "实时", colSoft, colDeep
-			case s.Reconnecting:
+			case ds.Reconnecting:
 				label = "重连中"
-			case !s.Linked:
+			case !ds.Linked:
 				label = "未连接"
-			case s.State == "handshaking":
+			case ds.State == "handshaking":
 				label = "握手中"
 			}
 			a.chip(c, label, bg, fg)
@@ -268,15 +270,16 @@ func (a *App) realtimeRow(c *ui.Context) {
 }
 
 func (a *App) totalCard(c *ui.Context) {
+	ds := a.cur()
 	a.card(c, func() {
 		ui.Text(c, "总输出").FontSize(12).TextColor(colSub)
-		a.statText(c, wattsText(a.snap.TotalPower), "W", 30)
-		a.sparkline(c, a.snap.History, 64)
+		a.statText(c, wattsText(ds.TotalPower), "W", 30)
+		a.sparkline(c, ds.History, 64)
 	})
 }
 
 func (a *App) portControl(c *ui.Context) {
-	s := a.snap
+	ds := a.cur()
 	port := a.currentPort()
 	a.card(c, func() {
 		ui.Segmented(c, &a.port, "C1", "C2", "C3").FillEqually()
@@ -287,10 +290,10 @@ func (a *App) portControl(c *ui.Context) {
 					a.timerOpen = true
 				}
 			}
-			if a.roundToggle(c, "power", true, port.OutputOn, !s.SessionReady) {
+			if a.roundToggle(c, "power", true, port.OutputOn, !ds.SessionReady) {
 				if a.requireSession(c) {
 					next := !port.OutputOn
-					if a.dev.SetPortPower(a.port, next) {
+					if a.dev.SetPortPower(ds.ID, a.port, next) {
 						if next {
 							c.Toast(port.ID + " 输出已开启")
 						} else {
@@ -312,7 +315,7 @@ func (a *App) portControl(c *ui.Context) {
 		}
 		a.infoRow(c, "线缆信息", cable)
 		a.infoRow(c, "充电信息", optText(port.Charging))
-		a.infoRow(c, "设备信息", textOr(s.Model))
+		a.infoRow(c, "设备信息", textOr(ds.Model))
 	})
 }
 
@@ -325,7 +328,7 @@ func (a *App) infoRow(c *ui.Context, label, value string) {
 }
 
 func (a *App) requireSession(c *ui.Context) bool {
-	if a.snap.SessionReady {
+	if a.cur().SessionReady {
 		return true
 	}
 	c.Toast("请先连接充电器并等待安克会话建立")
@@ -333,13 +336,13 @@ func (a *App) requireSession(c *ui.Context) bool {
 }
 
 func (a *App) deviceFootnote() string {
-	s := a.snap
+	ds := a.cur()
 	switch {
-	case s.Reconnecting && !s.SessionReady:
+	case ds.Reconnecting && !ds.SessionReady:
 		return "充电器暂时断开，正在自动重连…"
-	case !s.SessionReady:
-		return s.StatusText
-	case !s.HasTelemetry:
+	case !ds.SessionReady:
+		return ds.StatusText
+	case !ds.HasTelemetry:
 		return "会话已建立，等待设备上报遥测数据…"
 	}
 	return ""
@@ -384,12 +387,13 @@ func (a *App) optionSheet(c *ui.Context, open *bool, title string, options []str
 }
 
 func (a *App) modeOptionsSheet(c *ui.Context) {
+	ds := a.cur()
 	labels := make([]string, len(modeOptions))
 	for i, o := range modeOptions {
 		labels[i] = o.label
 	}
-	a.optionSheet(c, &a.modeOpen, "充电模式", labels, modeLabel(a.snap.ChargingMode), func(i int) {
-		if a.dev.SetChargingMode(modeOptions[i].value) {
+	a.optionSheet(c, &a.modeOpen, "充电模式", labels, modeLabel(ds.ChargingMode), func(i int) {
+		if a.dev.SetChargingMode(ds.ID, modeOptions[i].value) {
 			c.Toast("已切换为 " + labels[i])
 		} else {
 			c.Toast("充电模式指令发送失败")
@@ -398,6 +402,7 @@ func (a *App) modeOptionsSheet(c *ui.Context) {
 }
 
 func (a *App) timerOptionsSheet(c *ui.Context) {
+	ds := a.cur()
 	port := a.currentPort()
 	labels := make([]string, len(timerOptions))
 	for i, o := range timerOptions {
@@ -409,11 +414,11 @@ func (a *App) timerOptionsSheet(c *ui.Context) {
 	}
 	a.optionSheet(c, &a.timerOpen, port.ID+" 定时关闭", labels, current, func(i int) {
 		opt := timerOptions[i]
-		if !a.dev.SetPortTimer(a.port, opt.seconds) {
+		if !a.dev.SetPortTimer(ds.ID, a.port, opt.seconds) {
 			c.Toast("定时指令发送失败")
 			return
 		}
-		a.dev.SetPortTimerOn(a.port, opt.seconds > 0)
+		a.dev.SetPortTimerOn(ds.ID, a.port, opt.seconds > 0)
 		if opt.seconds > 0 {
 			c.Toast(port.ID + " 定时" + opt.label)
 		} else {

@@ -25,26 +25,28 @@ type fakeDevice struct {
 	settings []string
 }
 
-func (f *fakeDevice) Snapshot() anker.Snapshot          { return f.snap }
-func (f *fakeDevice) SetOnChange(fn func())             { f.onChange = fn }
-func (f *fakeDevice) Start()                            {}
-func (f *fakeDevice) Stop()                             {}
-func (f *fakeDevice) ScanNow()                          { f.scans++ }
-func (f *fakeDevice) ConnectNow()                       { f.connects++ }
-func (f *fakeDevice) ConnectToNearby(id string)         {}
-func (f *fakeDevice) DisconnectDevice()                 {}
-func (f *fakeDevice) ForgetDevice()                     { f.forgets++ }
-func (f *fakeDevice) SetCustomName(name string)         {}
-func (f *fakeDevice) SetPortTimerOn(index int, on bool) {}
-func (f *fakeDevice) SetChargingMode(mode int) bool     { return true }
-func (f *fakeDevice) SetPortTimer(index, seconds int) bool {
+func (f *fakeDevice) Snapshot() anker.Snapshot { return f.snap }
+func (f *fakeDevice) SetOnChange(fn func())    { f.onChange = fn }
+func (f *fakeDevice) Start()                   {}
+func (f *fakeDevice) Stop()                    {}
+func (f *fakeDevice) ScanNow()                 { f.scans++ }
+func (f *fakeDevice) ConnectDevice(id string)  { f.connects++ }
+func (f *fakeDevice) ConnectToNearby(id string) {
+	f.connects++
+}
+func (f *fakeDevice) DisconnectDevice(id string) {}
+func (f *fakeDevice) ForgetDevice(id string)     { f.forgets++ }
+func (f *fakeDevice) SetCustomName(id string, name string) {}
+func (f *fakeDevice) SetPortTimerOn(id string, index int, on bool) {}
+func (f *fakeDevice) SetChargingMode(id string, mode int) bool { return true }
+func (f *fakeDevice) SetPortTimer(id string, index, seconds int) bool {
 	return true
 }
-func (f *fakeDevice) SetPortPower(index int, on bool) bool {
+func (f *fakeDevice) SetPortPower(id string, index int, on bool) bool {
 	f.power = append(f.power, powerCall{index, on})
 	return true
 }
-func (f *fakeDevice) SetSetting(kind string, value int) bool {
+func (f *fakeDevice) SetSetting(id string, kind string, value int) bool {
 	f.settings = append(f.settings, kind)
 	return true
 }
@@ -59,29 +61,31 @@ func optString(v string) anker.OptString {
 
 func connectedSnap() anker.Snapshot {
 	return anker.Snapshot{
-		State: "ready", StatusText: "会话已建立", Linked: true, SessionReady: true,
-		HasDevice: true, Paired: true,
-		DeviceName: "Anker Prime", DisplayName: "Anker Prime",
-		Serial: "SN123456", Firmware: "1.2.3", MAC: "AA:BB:CC:DD:EE:FF", Model: "A2687",
-		Ports: [anker.PortCount]anker.PortView{
-			{Index: 0, ID: "C1", OutputOn: true, Plugged: true,
-				Power: optFloat(65.4), Voltage: optFloat(20), Current: optFloat(3.25),
-				Cable: optString("USB-C"), Charging: optString("PD 3.1"), TimerOn: true},
-			{Index: 1, ID: "C2", OutputOn: true, Plugged: true,
-				Power: optFloat(72.6), Voltage: optFloat(20), Current: optFloat(3.6)},
-			{Index: 2, ID: "C3", OutputOn: false},
-		},
-		TotalPower:   optFloat(138),
-		History:      []float64{120, 130, 138},
-		PortHistory:  [anker.PortCount][]float64{{60, 65}, {70, 72}, {}},
-		ChargingMode: 0, HasTelemetry: true,
+		Devices: []anker.DeviceSnapshot{{
+			ID: "dev-1", Name: "Anker Prime", DisplayName: "Anker Prime",
+			State: "ready", StatusText: "安克会话已建立，正在读取实时数据",
+			Linked: true, SessionReady: true, HasDevice: true,
+			Serial: "SN123456", Firmware: "1.2.3", MAC: "AA:BB:CC:DD:EE:FF", Model: "A2687",
+			Ports: [anker.PortCount]anker.PortView{
+				{Index: 0, ID: "C1", OutputOn: true, Plugged: true,
+					Power: optFloat(65.4), Voltage: optFloat(20), Current: optFloat(3.25),
+					Cable: optString("USB-C"), Charging: optString("PD 3.1"), TimerOn: true},
+				{Index: 1, ID: "C2", OutputOn: true, Plugged: true,
+					Power: optFloat(72.6), Voltage: optFloat(20), Current: optFloat(3.6)},
+				{Index: 2, ID: "C3", OutputOn: false},
+			},
+			TotalPower:   optFloat(138),
+			History:      []float64{120, 130, 138},
+			PortHistory:  [anker.PortCount][]float64{{60, 65}, {70, 72}, {}},
+			ChargingMode: 0, HasTelemetry: true,
+		}},
 		Logs: []string{"已连接充电器", "写入失败：notify 超时"},
 	}
 }
 
 func offlineSnap() anker.Snapshot {
 	return anker.Snapshot{
-		State: "waiting", StatusText: "正在搜索附近充电器…", Scanning: true,
+		Scanning: true, State: "ok",
 		Nearby: []anker.NearbyDevice{
 			{ID: "id-1", Name: "Anker Prime 160W", AdvertisedName: "A2687", RSSI: -52},
 		},
@@ -95,6 +99,9 @@ func newTestApp(t *testing.T, snap anker.Snapshot) (*App, *fakeDevice) {
 	a := New(f, st)
 	a.loadAssets()
 	a.snap = snap
+	if len(snap.Devices) > 0 {
+		a.selID = snap.Devices[0].ID
+	}
 	return a, f
 }
 
@@ -187,21 +194,37 @@ func TestAddButtonOpensSheet(t *testing.T) {
 	}
 }
 
+func TestDeviceCardOpensDetail(t *testing.T) {
+	a, _ := newTestApp(t, connectedSnap())
+	tt := ui.NewTester(a.view, 380, 660)
+	a.page = pageDevices
+	tt.Frame()
+	tt.ClickAt(190, 128) // 设备卡片
+	tt.Frame()
+	if a.page != pageDevice {
+		t.Fatalf("点击设备卡片后 page = %d, want %d", a.page, pageDevice)
+	}
+	if a.selID != "dev-1" {
+		t.Fatalf("选中设备 = %q, want dev-1", a.selID)
+	}
+}
+
 func TestSendIndexSettingRequiresSession(t *testing.T) {
 	a, f := newTestApp(t, offlineSnap())
+	a.selID = "dev-1"
 	view := func(c *ui.Context) {
-		a.sendIndexSetting(c, "brightness", 70, func(p *store.Prefs) { p.Brightness = 70 })
+		a.sendIndexSetting(c, "brightness", 70, func(d *store.Display) { d.Brightness = 70 })
 	}
 	tt := ui.NewTester(view, 100, 100)
 	tt.Frame()
-	if a.st.Prefs().Brightness != -1 || len(f.settings) != 0 {
+	if got := a.st.Prefs().DeviceDisplay("dev-1").Brightness; got != -1 || len(f.settings) != 0 {
 		t.Fatal("未连接时不应下发设置")
 	}
 
 	a.snap = connectedSnap()
 	tt.Frame()
-	if a.st.Prefs().Brightness != 70 {
-		t.Fatalf("已连接后保存亮度 = %d, want 70", a.st.Prefs().Brightness)
+	if got := a.st.Prefs().DeviceDisplay("dev-1").Brightness; got != 70 {
+		t.Fatalf("已连接后保存亮度 = %d, want 70", got)
 	}
 	if len(f.settings) == 0 || f.settings[0] != "brightness" {
 		t.Fatalf("下发设置 = %v, want brightness", f.settings)

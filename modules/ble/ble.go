@@ -65,8 +65,9 @@ type Event struct {
 	Error           string
 }
 
-// Central is a CoreBluetooth central: scanning, one connection at a time,
-// GATT discovery, notifications and writes.
+// Central is a CoreBluetooth central: scanning, concurrent connections to
+// several peripherals, GATT discovery, notifications and writes. Every
+// operation names the peripheral it acts on by its identifier.
 //
 //mygo:native
 type Central interface {
@@ -77,19 +78,20 @@ type Central interface {
 	Scan(serviceUUID string) error
 	// StopScan stops scanning.
 	StopScan() error
-	// Connect connects to the peripheral with the given identifier.
+	// Connect connects to the peripheral with the given identifier; other
+	// connections stay up.
 	Connect(id string) error
-	// Disconnect drops the current connection.
-	Disconnect() error
+	// Disconnect drops the connection to one peripheral.
+	Disconnect(id string) error
 	// DiscoverServices asks the connected peripheral for its services.
-	DiscoverServices() error
+	DiscoverServices(id string) error
 	// DiscoverDetails asks for the characteristics of one service.
-	DiscoverDetails(serviceUUID string) error
+	DiscoverDetails(id string, serviceUUID string) error
 	// SetNotify subscribes or unsubscribes to a characteristic.
-	SetNotify(serviceUUID string, charUUID string, enable bool) error
+	SetNotify(id string, serviceUUID string, charUUID string, enable bool) error
 	// Write sends data to a characteristic.
-	Write(serviceUUID string, charUUID string, data []byte, withResponse bool) error
-	// Shutdown stops scanning, drops the connection and releases the
+	Write(id string, serviceUUID string, charUUID string, data []byte, withResponse bool) error
+	// Shutdown stops scanning, drops every connection and releases the
 	// central; the Events stream ends.
 	Shutdown() error
 }

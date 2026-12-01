@@ -1,5 +1,6 @@
-// Package anker drives the A2687 charger over Bluetooth: discovery, link
-// management, the secure session and the telemetry the UI shows.
+// Package anker drives the A2687 chargers over Bluetooth: discovery, one
+// link and one secure session per added charger, and the telemetry the UI
+// shows.
 package anker
 
 import (
@@ -17,15 +18,14 @@ import (
 )
 
 const (
-	scanWindow               = 8 * time.Second
-	connectTimeout           = 12 * time.Second
-	rememberedConnectTimeout = 15 * time.Second
-	handshakeWatchdog        = 25 * time.Second
-	staleGrace               = 20 * time.Second
-	writePace                = 12 * time.Millisecond
-	historyLimit             = 48
-	maxLogs                  = 300
-	maxLogFileBytes          = 2 << 20
+	scanWindow        = 8 * time.Second
+	connectTimeout    = 12 * time.Second
+	handshakeWatchdog = 25 * time.Second
+	staleGrace        = 20 * time.Second
+	writePace         = 12 * time.Millisecond
+	historyLimit      = 48
+	maxLogs           = 300
+	maxLogFileBytes   = 2 << 20
 )
 
 // notifySettle is the wait before the handshake when the platform has no
@@ -41,11 +41,11 @@ type Central interface {
 	Scan(serviceUUID string) error
 	StopScan() error
 	Connect(id string) error
-	Disconnect() error
-	DiscoverServices() error
-	DiscoverDetails(serviceUUID string) error
-	SetNotify(serviceUUID string, charUUID string, enable bool) error
-	Write(serviceUUID string, charUUID string, data []byte, withResponse bool) error
+	Disconnect(id string) error
+	DiscoverServices(id string) error
+	DiscoverDetails(id string, serviceUUID string) error
+	SetNotify(id string, serviceUUID string, charUUID string, enable bool) error
+	Write(id string, serviceUUID string, charUUID string, data []byte, withResponse bool) error
 	Shutdown() error
 }
 
@@ -72,56 +72,75 @@ type NearbyDevice struct {
 	RSSI           int
 }
 
-// Snapshot is the state the UI reads, safe to take from any goroutine.
-type Snapshot struct {
+// DeviceSnapshot is one added charger's state, safe to read from any
+// goroutine.
+type DeviceSnapshot struct {
+	ID           string
+	Name         string
+	DisplayName  string
+	CustomName   string
 	State        string
 	StatusText   string
 	Linked       bool
 	SessionReady bool
 	Reconnecting bool
 	HasDevice    bool
-	Paired       bool
-	Scanning     bool
-	Connecting   bool
 	DeviceName   string
-	DisplayName  string
 	Serial       string
 	Firmware     string
 	MAC          string
 	Model        string
-	CustomName   string
 	Ports        [PortCount]PortView
 	TotalPower   OptFloat
 	History      []float64
 	PortHistory  [PortCount][]float64
 	ChargingMode int
 	HasTelemetry bool
-	Nearby       []NearbyDevice
-	Logs         []string
 }
 
-// PortTimers is the per-port countdown preference, keyed "C1".."C3".
-func (s Snapshot) PortTimers() map[string]bool {
-	out := make(map[string]bool, PortCount)
-	for _, p := range s.Ports {
-		out[p.ID] = p.TimerOn
+// Snapshot is the state the UI reads, safe to take from any goroutine.
+type Snapshot struct {
+	Devices    []DeviceSnapshot
+	Nearby     []NearbyDevice
+	Scanning   bool
+	State      string
+	StatusText string
+	Logs       []string
+}
+
+// Device returns the snapshot of one added charger.
+func (s Snapshot) Device(id string) (DeviceSnapshot, bool) {
+	for _, d := range s.Devices {
+		if d.ID == id {
+			return d, true
+		}
 	}
-	return out
+	return DeviceSnapshot{}, false
 }
 
 type nearbyState struct {
-	id       string
-	name     string
-	rssi     int
-	identity bool
+	id   string
+	name string
+	rssi int
 }
 
-// Controller owns the BLE link and the session on one event-loop goroutine.
+type linkState string
+
+const (
+	linkIdle         linkState = "idle"
+	linkWaiting      linkState = "waiting"
+	linkConnecting   linkState = "connecting"
+	linkDiscovering  linkState = "discovering"
+	linkHandshaking  linkState = "handshaking"
+	linkReady        linkState = "ready"
+	linkReconnecting linkState = "reconnecting"
+)
+
+// Controller owns every BLE link and its session on one event-loop
+// goroutine; events are routed to the link they name.
 type Controller struct {
 	central Central
 	store   *store.Store
-	session *Session
-	decoder FrameStreamDecoder
 
 	logFile *os.File
 
@@ -136,67 +155,28 @@ type Controller struct {
 	closed bool
 
 	// The following live on the event loop only.
-	centralState     ble.State
-	wantScan         bool
-	userDisconnected bool
-	forgotten        bool
-	reconnecting     bool
-	missCount        int
-	connID           string
-	targetName       string
-	targetRemembered bool
-	linkUp           bool
-	writeReady       bool
-	writeNoResponse  bool
-	sessionStarted   bool
-	awaitingAck      bool
-	pending          [][]byte
-
-	state      string
-	statusText string
-	hasDevice  bool
-	advertised string
-	customName string
-	identity   DeviceIdentity
-
-	ports        [PortCount]PortTelemetry
-	totalPower   *float64
-	chargingMode int
-	hasTelemetry bool
-	history      []float64
-	portHistory  [PortCount][]float64
+	centralState ble.State
+	state        string
+	statusText   string
+	wantScan     bool
+	scanning     bool
+	scanToken    uint64
+	devices      map[string]*linkDevice
+	order        []string
 	nearby       []nearbyState
 	logs         []string
-
-	connectToken   uint64
-	handshakeToken uint64
-	staleToken     uint64
-	scanToken      uint64
-	retryToken     uint64
-	writeToken     uint64
-	notifyToken    uint64
 }
 
 // New builds a controller around a BLE transport, with persisted state in
 // st and a log file at logPath (empty disables the file).
 func New(central Central, st *store.Store, logPath string) *Controller {
 	c := &Controller{
-		central:      central,
-		store:        st,
-		state:        "idle",
-		statusText:   "正在启动蓝牙…",
-		chargingMode: -1,
+		central:   central,
+		store:     st,
+		state:     "starting",
+		devices:   make(map[string]*linkDevice),
+		centralState: ble.StateUnknown,
 	}
-	c.session = &Session{
-		Send:     c.queueWrite,
-		Schedule: c.after,
-		Log:      func(message string) { c.logf("%s", message) },
-		OnPhase:  c.onPhase,
-		OnID:     c.onIdentity,
-		OnData:   c.applyTelemetry,
-	}
-	prefs := st.Prefs()
-	c.forgotten = prefs.Forgotten
 	if logPath != "" {
 		c.openLog(logPath)
 	}
@@ -228,11 +208,10 @@ func (c *Controller) SetOnChange(f func()) {
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := c.snap
-	return s
+	return c.snap
 }
 
-// Start runs the event loop and starts the Bluetooth transport.
+// Start runs the event loop, restores the added chargers and connects them.
 func (c *Controller) Start() {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.inbox = make(chan func(), 256)
@@ -241,12 +220,16 @@ func (c *Controller) Start() {
 	go c.consumeEvents()
 	c.call(func() {
 		c.logf("AnkerLinker 启动")
-		if c.forgotten {
-			c.userDisconnected = true
-			c.setState("idle", "尚未添加设备")
+		prefs := c.store.Prefs()
+		for _, dev := range prefs.Devices {
+			c.ensureDevice(dev)
 		}
-		c.scan()
 		c.publish()
+		for _, id := range c.order {
+			if d := c.devices[id]; d != nil {
+				d.beginConnect("已添加的设备")
+			}
+		}
 	})
 }
 
@@ -264,7 +247,9 @@ func (c *Controller) Stop() {
 	}
 	select {
 	case c.inbox <- func() {
-		c.teardown()
+		for _, d := range c.devices {
+			d.teardown()
+		}
 		_ = c.central.Shutdown()
 	}:
 	case <-c.done:
@@ -327,7 +312,6 @@ func cancelToken(token *uint64) { *token = *token + 1 }
 func (c *Controller) consumeEvents() {
 	for ev, err := range c.central.Events(c.ctx) {
 		if err != nil {
-			err := err
 			c.call(func() { c.logf("蓝牙事件流结束：%v", err) })
 			return
 		}
@@ -342,536 +326,159 @@ func (c *Controller) handleEvent(ev ble.Event) {
 		c.onState(ev.State)
 	case ble.KindDiscovered:
 		c.onDiscovered(ev)
-	case ble.KindConnected:
-		c.onConnected(ev)
-	case ble.KindDisconnected:
-		c.onDisconnected(ev)
-	case ble.KindServices:
-		c.onServices(ev)
-	case ble.KindDetails:
-		c.onDetails(ev)
-	case ble.KindNotification:
-		c.onNotification(ev)
-	case ble.KindWritten:
-		if c.awaitingAck {
-			c.awaitingAck = false
-			c.flushWrites()
+	default:
+		d := c.devices[ev.ID]
+		if d == nil {
+			return
 		}
-	case ble.KindFailure:
-		c.onFailure(ev)
+		switch ev.Kind {
+		case ble.KindConnected:
+			d.onConnected(ev)
+		case ble.KindDisconnected:
+			d.onDisconnected(ev)
+		case ble.KindServices:
+			d.onServices(ev)
+		case ble.KindDetails:
+			d.onDetails(ev)
+		case ble.KindNotification:
+			d.onNotification(ev)
+		case ble.KindWritten:
+			if d.awaitingAck {
+				d.awaitingAck = false
+				d.flushWrites()
+			}
+		case ble.KindFailure:
+			d.onFailure(ev)
+		}
 	}
 }
-
-// MARK: state
 
 func (c *Controller) onState(state ble.State) {
 	c.centralState = state
 	switch state {
 	case ble.StatePoweredOn:
-		if c.wantScan && !c.userDisconnected && c.connID == "" && !c.linkUp {
-			c.wantScan = false
-			c.scan()
+		c.state = "ok"
+		c.statusText = ""
+		if c.wantScan {
+			c.startScan()
+		}
+		for _, id := range c.order {
+			if d := c.devices[id]; d != nil && d.autoConnect && !d.linkUp && d.state != linkConnecting {
+				d.beginConnect("蓝牙已就绪")
+			}
 		}
 	case ble.StatePoweredOff:
-		c.setState("bluetoothOff", "蓝牙已关闭，请打开蓝牙")
+		c.state = "bluetoothOff"
+		c.statusText = "蓝牙已关闭，请打开蓝牙"
 	case ble.StateUnauthorized:
-		c.setState("denied", "未获得蓝牙权限，请在“系统设置 > 隐私与安全性 > 蓝牙”中允许 AnkerLinker")
+		c.state = "denied"
+		c.statusText = "未获得蓝牙权限，请在“系统设置 > 隐私与安全性 > 蓝牙”中允许 AnkerLinker"
 	case ble.StateUnsupported:
-		c.setState("denied", "此设备不支持蓝牙低功耗")
+		c.state = "denied"
+		c.statusText = "此设备不支持蓝牙低功耗"
 	}
 	c.publish()
 }
 
-func (c *Controller) setState(state, text string) {
-	c.state = state
-	c.statusText = text
-	c.publish()
+// ensureDevice returns the link for an added charger, creating it and
+// remembering its stored name.
+func (c *Controller) ensureDevice(dev store.Device) *linkDevice {
+	if d, ok := c.devices[dev.ID]; ok {
+		if dev.Name != "" {
+			d.name = dev.Name
+		}
+		if dev.CustomName != "" {
+			d.customName = dev.CustomName
+		}
+		return d
+	}
+	d := newLinkDevice(c, dev)
+	c.devices[dev.ID] = d
+	c.order = append(c.order, dev.ID)
+	return d
 }
 
-// MARK: discovery
-
-func (c *Controller) scan() {
-	if c.userDisconnected || c.linkUp || c.connID != "" {
-		return
+func (c *Controller) dropDevice(id string) {
+	delete(c.devices, id)
+	out := c.order[:0]
+	for _, other := range c.order {
+		if other != id {
+			out = append(out, other)
+		}
 	}
-	cancelToken(&c.retryToken)
+	c.order = out
+}
+
+// MARK: scanning
+
+// ScanNow scans for nearby chargers (the add sheet asks for it).
+func (c *Controller) ScanNow() {
+	c.call(func() { c.startScan() })
+}
+
+func (c *Controller) startScan() {
 	if c.centralState != ble.StatePoweredOn {
 		c.wantScan = true
-		switch c.centralState {
-		case ble.StatePoweredOff:
-			c.setState("bluetoothOff", "蓝牙已关闭，请打开蓝牙")
-		case ble.StateUnauthorized:
-			c.setState("denied", "未获得蓝牙权限，请在“系统设置 > 隐私与安全性 > 蓝牙”中允许 AnkerLinker")
-		}
-		c.later(&c.retryToken, 5*time.Second, c.scan)
 		return
 	}
-	prefs := c.store.Prefs()
-	c.customName = prefs.CustomNames[prefs.RememberedID]
-	if prefs.RememberedID != "" {
-		c.targetRemembered = true
-		c.connectTo(prefs.RememberedID, prefs.RememberedName, "已记住的设备")
+	if c.scanning {
 		return
 	}
-	c.startDiscovery()
-}
-
-func (c *Controller) startDiscovery() {
-	if c.userDisconnected || c.linkUp || c.connID != "" {
-		return
-	}
+	c.wantScan = false
+	c.scanning = true
 	c.nearby = nil
-	if !c.reconnecting {
-		c.setState("scanning", "正在扫描附近的安克充电器…")
-	}
-	c.logf("开始扫描 %d 秒（按 FF09 服务与名称匹配）", int(scanWindow/time.Second))
+	c.logf("开始扫描附近的安克设备（%d 秒）", int(scanWindow/time.Second))
 	if err := c.central.Scan(AdvertisedSvc); err != nil {
 		c.logf("扫描出错：%v", err)
-		c.scheduleRetry("扫描出错", nil)
+		c.scanning = false
+		c.publish()
 		return
 	}
 	c.publish()
 	c.later(&c.scanToken, scanWindow, func() {
 		_ = c.central.StopScan()
-		if c.linkUp || c.connID != "" || c.userDisconnected {
-			return
-		}
-		if c.forgotten {
-			c.setState("idle", "搜索结束")
-			return
-		}
-		c.logf("扫描窗口结束，未发现充电器")
-		c.scheduleRetry("未发现充电器", nil)
+		c.scanning = false
+		c.publish()
 	})
 }
 
 func (c *Controller) onDiscovered(ev ble.Event) {
-	name := ev.Name
 	known := false
 	for i := range c.nearby {
 		if c.nearby[i].id == ev.ID {
 			c.nearby[i].rssi = ev.RSSI
-			if name != "" {
-				c.nearby[i].name = name
+			if ev.Name != "" {
+				c.nearby[i].name = ev.Name
 			}
 			known = true
 		}
 	}
-	if !known && name != "" {
-		c.nearby = append(c.nearby, nearbyState{id: ev.ID, name: name, rssi: ev.RSSI})
+	if !known && ev.Name != "" {
+		c.nearby = append(c.nearby, nearbyState{id: ev.ID, name: ev.Name, rssi: ev.RSSI})
+		c.logf("发现 %s（RSSI %d）", ev.Name, ev.RSSI)
 	}
 	c.publish()
-	if c.connID != "" || c.forgotten || c.linkUp {
-		return
+	if d := c.devices[ev.ID]; d != nil && d.autoConnect && !d.linkUp &&
+		d.state == linkWaiting && !d.reconnecting {
+		d.connectNow("扫描发现")
 	}
-	c.logf("匹配到 %s（RSSI %d）", name, ev.RSSI)
-	_ = c.central.StopScan()
-	cancelToken(&c.scanToken)
-	c.remember(ev.ID, name)
-	c.targetRemembered = false
-	c.connectTo(ev.ID, name, "扫描")
-}
-
-func (c *Controller) remember(id, name string) {
-	_ = c.store.Update(func(p *store.Prefs) {
-		p.RememberedID = id
-		p.RememberedName = name
-	})
-}
-
-func (c *Controller) connectTo(id, name, source string) {
-	c.teardown()
-	c.connID = id
-	c.targetName = name
-	c.logf("正在连接 %s（%s，%s）", orUnnamed(name), source, id)
-	if !c.reconnecting {
-		c.setState("connecting", "正在连接充电器…")
-	}
-	timeout := connectTimeout
-	if c.targetRemembered {
-		timeout = rememberedConnectTimeout
-	}
-	c.later(&c.connectToken, timeout, func() {
-		c.logf("连接超时")
-		remembered := c.targetRemembered
-		c.teardown()
-		if remembered {
-			c.startDiscovery()
-		} else {
-			c.scheduleRetry("连接超时", nil)
-		}
-	})
-	if err := c.central.Connect(id); err != nil {
-		c.logf("连接失败：%v", err)
-		remembered := c.targetRemembered
-		unknown := strings.Contains(err.Error(), "未找到")
-		c.teardown()
-		if remembered && unknown {
-			c.startDiscovery()
-		} else {
-			c.scheduleRetry("连接失败", nil)
-		}
-	}
-}
-
-// MARK: link
-
-func (c *Controller) onConnected(ev ble.Event) {
-	cancelToken(&c.connectToken)
-	c.linkUp = true
-	c.hasDevice = true
-	c.missCount = 0
-	c.connID = ev.ID
-	if ev.Name != "" {
-		c.advertised = ev.Name
-	} else {
-		c.advertised = c.targetName
-	}
-	c.logf("蓝牙链路已建立，正在发现服务")
-	if !c.reconnecting {
-		c.setState("discovering", "正在读取充电器服务…")
-	}
-	c.later(&c.handshakeToken, handshakeWatchdog, func() {
-		if !c.session.IsReady() {
-			c.onLinkLost("会话建立超时")
-		}
-	})
-	if err := c.central.DiscoverServices(); err != nil {
-		c.onLinkLost("发现服务失败：" + err.Error())
-	}
-	c.publish()
-}
-
-func (c *Controller) onServices(ev ble.Event) {
-	has := false
-	for _, s := range ev.Services {
-		if strings.EqualFold(s, ServiceUUID) {
-			has = true
-		}
-	}
-	if !has {
-		c.logf("未找到安克私有服务，设备可能不是 A2687")
-		c.onLinkLost("未找到安克服务")
-		return
-	}
-	c.logf("已发现安克私有服务，正在读取特征值")
-	if err := c.central.DiscoverDetails(ServiceUUID); err != nil {
-		c.onLinkLost("读取特征值失败：" + err.Error())
-	}
-}
-
-func (c *Controller) onDetails(ev ble.Event) {
-	var write, notify bool
-	for _, ch := range ev.Characteristics {
-		switch {
-		case strings.EqualFold(ch.UUID, WriteUUID):
-			write = true
-			c.writeNoResponse = ch.WriteWithoutResponse && !ch.Write
-		case strings.EqualFold(ch.UUID, NotifyUUID):
-			notify = true
-		}
-	}
-	if !write || !notify {
-		c.onLinkLost("安克服务缺少读写特征值")
-		return
-	}
-	c.writeReady = true
-	c.logf("安克服务特征值就绪，正在开启通知")
-	if err := c.central.SetNotify(ServiceUUID, NotifyUUID, true); err != nil {
-		c.logf("开启通知失败：%v", err)
-	}
-	c.later(&c.notifyToken, notifySettle, func() {
-		if !c.sessionStarted {
-			c.startSession()
-		}
-	})
-}
-
-func (c *Controller) startSession() {
-	c.sessionStarted = true
-	c.decoder.Reset()
-	c.logf("通知已开启，开始协议握手")
-	c.session.Start()
-}
-
-func (c *Controller) onNotification(ev ble.Event) {
-	if !strings.EqualFold(ev.CharUUID, NotifyUUID) {
-		return
-	}
-	for _, frame := range c.decoder.Append(ev.Data) {
-		c.session.HandleNotification(frame)
-	}
-}
-
-func (c *Controller) onDisconnected(ev ble.Event) {
-	if !c.linkUp && !c.sessionStarted && c.session.Phase() == PhaseIdle {
-		return
-	}
-	reason := "充电器已断开"
-	if ev.Error != "" {
-		reason = "充电器已断开：" + ev.Error
-	}
-	c.onLinkLost(reason)
-}
-
-func (c *Controller) onFailure(ev ble.Event) {
-	if c.awaitingAck && strings.EqualFold(ev.CharUUID, WriteUUID) {
-		c.awaitingAck = false
-		c.logf("写入失败：%s", ev.Error)
-		c.flushWrites()
-		return
-	}
-	if c.linkUp && c.sessionStarted {
-		c.onLinkLost("蓝牙错误：" + ev.Error)
-		return
-	}
-	if c.linkUp {
-		c.onLinkLost("蓝牙错误：" + ev.Error)
-		return
-	}
-	c.logf("连接失败：%s", ev.Error)
-	c.teardown()
-	if c.targetRemembered {
-		c.startDiscovery()
-	} else {
-		c.scheduleRetry("连接失败", nil)
-	}
-}
-
-func (c *Controller) onPhase(phase Phase, message string) {
-	switch phase {
-	case PhaseReady:
-		cancelToken(&c.handshakeToken)
-		cancelToken(&c.staleToken)
-		c.reconnecting = false
-		c.missCount = 0
-		c.setState("ready", message)
-	case PhaseHandshaking:
-		c.setState("handshaking", message)
-	case PhaseError:
-		c.onLinkLost(message)
-	case PhaseIdle:
-		c.publish()
-	}
-}
-
-func (c *Controller) onLinkLost(reason string) {
-	if !c.linkUp && !c.sessionStarted && c.session.Phase() == PhaseIdle {
-		return
-	}
-	hadDevice := c.hasDevice
-	c.logf("连接中断：%s", reason)
-	c.teardown()
-	if c.userDisconnected {
-		return
-	}
-	if hadDevice {
-		c.reconnecting = true
-		c.targetRemembered = true
-		c.setState("reconnecting", "与充电器的连接中断，正在自动重连…")
-		c.later(&c.staleToken, staleGrace, func() {
-			if c.session.IsReady() {
-				return
-			}
-			c.clearDeviceData()
-			c.setState("waiting", "正在寻找充电器…")
-		})
-		reconnectDelay := time.Second
-		c.scheduleRetry(reason, &reconnectDelay)
-	} else {
-		c.scheduleRetry(reason, nil)
-	}
-}
-
-func (c *Controller) scheduleRetry(reason string, override *time.Duration) {
-	if c.userDisconnected {
-		return
-	}
-	var delay time.Duration
-	if override != nil {
-		delay = *override
-	} else {
-		idx := c.missCount
-		if idx >= len(backoffSeconds) {
-			idx = len(backoffSeconds) - 1
-		}
-		delay = time.Duration(backoffSeconds[idx]) * time.Second
-		c.missCount++
-	}
-	c.logf("%s，%d 秒后重试", reason, int(delay/time.Second))
-	if !c.reconnecting {
-		c.setState("waiting", fmt.Sprintf("未找到充电器，%d 秒后自动重试", int(delay/time.Second)))
-	}
-	c.later(&c.retryToken, delay, c.scan)
-}
-
-func (c *Controller) teardown() {
-	cancelToken(&c.connectToken)
-	cancelToken(&c.handshakeToken)
-	cancelToken(&c.writeToken)
-	cancelToken(&c.notifyToken)
-	c.pending = nil
-	c.awaitingAck = false
-	c.sessionStarted = false
-	c.decoder.Reset()
-	c.session.Stop()
-	c.writeReady = false
-	c.linkUp = false
-	if c.connID != "" {
-		_ = c.central.Disconnect()
-	}
-	c.connID = ""
-	c.publish()
-}
-
-func (c *Controller) clearDeviceData() {
-	c.hasDevice = false
-	c.reconnecting = false
-	c.advertised = ""
-	c.identity = DeviceIdentity{}
-	for i := range c.ports {
-		c.ports[i] = PortTelemetry{}
-	}
-	c.totalPower = nil
-	c.chargingMode = -1
-	c.hasTelemetry = false
-	c.history = nil
-	for i := range c.portHistory {
-		c.portHistory[i] = nil
-	}
-	c.publish()
-}
-
-// MARK: writes
-
-func (c *Controller) queueWrite(frame []byte) {
-	c.pending = append(c.pending, frame)
-	c.flushWrites()
-}
-
-func (c *Controller) flushWrites() {
-	if !c.writeReady || len(c.pending) == 0 || c.awaitingAck {
-		return
-	}
-	frame := c.pending[0]
-	c.pending = c.pending[1:]
-	withResponse := !c.writeNoResponse
-	if err := c.central.Write(ServiceUUID, WriteUUID, frame, withResponse); err != nil {
-		c.logf("写入失败：%v", err)
-		c.pending = nil
-		c.awaitingAck = false
-		return
-	}
-	if withResponse {
-		c.awaitingAck = true
-		return
-	}
-	if len(c.pending) > 0 {
-		c.later(&c.writeToken, writePace, c.flushWrites)
-	}
-}
-
-// MARK: telemetry
-
-func (c *Controller) onIdentity(id DeviceIdentity) {
-	if id.ProductName != "" {
-		c.identity.ProductName = id.ProductName
-	}
-	if id.Serial != "" {
-		c.identity.Serial = id.Serial
-	}
-	if id.Firmware != "" {
-		c.identity.Firmware = id.Firmware
-	}
-	if id.MAC != "" {
-		c.identity.MAC = id.MAC
-	}
-	c.loadCustomName()
-	c.publish()
-}
-
-func (c *Controller) applyTelemetry(update RealtimeUpdate) {
-	hasPortPatch := update.HasPortPatch()
-	for i := 0; i < PortCount; i++ {
-		if update.Ports[i] != nil {
-			update.Ports[i].Apply(&c.ports[i])
-		}
-	}
-	if update.TotalPower != nil {
-		v := *update.TotalPower
-		c.totalPower = &v
-	} else if hasPortPatch {
-		var sum float64
-		found := false
-		for _, port := range c.ports {
-			if port.Power != nil {
-				sum += *port.Power
-				found = true
-			}
-		}
-		if found {
-			v := sum
-			c.totalPower = &v
-		} else {
-			c.totalPower = nil
-		}
-	}
-	if update.ChargingMode != nil {
-		c.chargingMode = *update.ChargingMode
-	}
-	if update.TotalPower != nil {
-		c.history = append(c.history, *update.TotalPower)
-		if len(c.history) > historyLimit {
-			c.history = c.history[len(c.history)-historyLimit:]
-		}
-		for i := 0; i < PortCount; i++ {
-			value := 0.0
-			if c.ports[i].Power != nil {
-				value = *c.ports[i].Power
-			}
-			c.portHistory[i] = append(c.portHistory[i], value)
-			if len(c.portHistory[i]) > historyLimit {
-				c.portHistory[i] = c.portHistory[i][len(c.portHistory[i])-historyLimit:]
-			}
-		}
-	}
-	if hasPortPatch || update.TotalPower != nil {
-		c.hasTelemetry = true
-	}
-	c.publish()
-}
-
-func (c *Controller) customNameKey() string {
-	if c.identity.MAC != "" {
-		return c.identity.MAC
-	}
-	return c.store.Prefs().RememberedID
-}
-
-func (c *Controller) loadCustomName() {
-	key := c.customNameKey()
-	if key == "" {
-		return
-	}
-	c.customName = c.store.Prefs().CustomNames[key]
 }
 
 // MARK: actions
 
-// ConnectNow starts scanning or connecting again after a user disconnect.
-func (c *Controller) ConnectNow() {
+// ConnectDevice connects one added charger after a user disconnect.
+func (c *Controller) ConnectDevice(id string) {
 	c.call(func() {
-		if c.linkUp || c.connID != "" {
+		d := c.devices[id]
+		if d == nil {
 			return
 		}
-		c.userDisconnected = false
-		c.missCount = 0
-		cancelToken(&c.retryToken)
-		c.scan()
+		d.reconnecting = false
+		d.connectNow("手动连接")
 	})
 }
 
-// ConnectToNearby adds and connects the charger with this identifier.
+// ConnectToNearby adds the charger with this identifier and connects it.
 func (c *Controller) ConnectToNearby(id string) {
 	c.call(func() {
 		var found *nearbyState
@@ -883,93 +490,95 @@ func (c *Controller) ConnectToNearby(id string) {
 		if found == nil {
 			return
 		}
-		c.userDisconnected = false
-		cancelToken(&c.retryToken)
-		cancelToken(&c.scanToken)
-		_ = c.central.StopScan()
-		if c.forgotten {
-			c.forgotten = false
-			_ = c.store.Update(func(p *store.Prefs) { p.Forgotten = false })
-		}
-		c.remember(found.id, found.name)
-		c.targetRemembered = false
-		c.connectTo(found.id, found.name, "手动选择")
+		name := found.name
+		_ = c.store.Update(func(p *store.Prefs) {
+			for i := range p.Devices {
+				if p.Devices[i].ID == id {
+					if p.Devices[i].Name == "" {
+						p.Devices[i].Name = name
+					}
+					return
+				}
+			}
+			p.Devices = append(p.Devices, store.Device{ID: id, Name: name})
+		})
+		d := c.ensureDevice(store.Device{ID: id, Name: name})
+		c.logf("已添加 %s", orUnnamed(name))
+		d.reconnecting = false
+		d.connectNow("手动添加")
 	})
 }
 
-// ScanNow scans for nearby chargers again.
-func (c *Controller) ScanNow() {
+// DisconnectDevice drops one link and forgets its live data.
+func (c *Controller) DisconnectDevice(id string) {
 	c.call(func() {
-		if c.linkUp || c.connID != "" {
+		d := c.devices[id]
+		if d == nil {
 			return
 		}
-		c.userDisconnected = false
-		cancelToken(&c.retryToken)
-		c.startDiscovery()
-	})
-}
-
-// DisconnectDevice drops the link and forgets the live data.
-func (c *Controller) DisconnectDevice() {
-	c.call(func() {
-		c.userDisconnected = true
-		cancelToken(&c.retryToken)
-		cancelToken(&c.staleToken)
-		cancelToken(&c.scanToken)
-		_ = c.central.StopScan()
-		c.teardown()
-		c.clearDeviceData()
-		c.setState("idle", "已断开连接")
-		c.logf("用户断开连接")
-	})
-}
-
-// ForgetDevice disconnects and removes the charger from the list.
-func (c *Controller) ForgetDevice() {
-	c.call(func() {
-		c.userDisconnected = true
-		cancelToken(&c.retryToken)
-		cancelToken(&c.staleToken)
-		cancelToken(&c.scanToken)
-		_ = c.central.StopScan()
-		c.teardown()
-		c.clearDeviceData()
-		c.forgotten = true
-		_ = c.store.Update(func(p *store.Prefs) {
-			p.RememberedID = ""
-			p.RememberedName = ""
-			p.Forgotten = true
-		})
-		c.nearby = nil
-		c.setState("idle", "设备已删除")
-		c.logf("已删除设备")
+		d.autoConnect = false
+		d.reconnecting = false
+		cancelToken(&d.retryToken)
+		cancelToken(&d.staleToken)
+		d.teardown()
+		d.clearData()
+		d.state = linkIdle
+		d.statusText = "已断开连接"
+		d.logf("用户断开连接")
 		c.publish()
 	})
 }
 
-// SetCustomName stores a local name for the charger; empty restores the
-// default.
-func (c *Controller) SetCustomName(name string) {
+// ForgetDevice disconnects and removes one charger from the list.
+func (c *Controller) ForgetDevice(id string) {
 	c.call(func() {
-		trimmed := strings.TrimSpace(name)
-		key := c.customNameKey()
-		if key == "" {
-			c.logf("尚未连接过设备，无法保存自定义名称")
+		d := c.devices[id]
+		if d == nil {
 			return
 		}
+		d.autoConnect = false
+		d.teardown()
+		d.clearData()
+		c.dropDevice(id)
 		_ = c.store.Update(func(p *store.Prefs) {
-			if trimmed == "" {
-				delete(p.CustomNames, key)
-				return
+			out := p.Devices[:0]
+			for _, dev := range p.Devices {
+				if dev.ID != id {
+					out = append(out, dev)
+				}
 			}
-			if p.CustomNames == nil {
-				p.CustomNames = make(map[string]string)
+			p.Devices = out
+			for key := range p.PortTimers {
+				if strings.HasPrefix(key, id+"/") {
+					delete(p.PortTimers, key)
+				}
 			}
-			p.CustomNames[key] = trimmed
+			delete(p.Displays, id)
 		})
-		c.customName = trimmed
+		c.logf("已删除设备 %s", d.label())
+		c.publish()
+	})
+}
+
+// SetCustomName stores a local name for one charger; empty restores the
+// default.
+func (c *Controller) SetCustomName(id string, name string) {
+	c.call(func() {
+		d := c.devices[id]
+		if d == nil {
+			return
+		}
+		trimmed := strings.TrimSpace(name)
+		_ = c.store.Update(func(p *store.Prefs) {
+			for i := range p.Devices {
+				if p.Devices[i].ID == id {
+					p.Devices[i].CustomName = trimmed
+				}
+			}
+		})
+		d.customName = trimmed
 		if trimmed == "" {
-			c.logf("已恢复默认设备名称")
+			c.logf("%s 已恢复默认名称", orUnnamed(d.name))
 		} else {
 			c.logf("已重命名设备为 %s", trimmed)
 		}
@@ -977,32 +586,39 @@ func (c *Controller) SetCustomName(name string) {
 	})
 }
 
-// SetPortPower switches one port.
-func (c *Controller) SetPortPower(index int, on bool) bool {
+// SetPortPower switches one port of one charger.
+func (c *Controller) SetPortPower(id string, index int, on bool) bool {
 	return c.ask(func() bool {
-		return index >= 0 && index < PortCount && c.session.SetPortPower(index, on)
+		d := c.devices[id]
+		return d != nil && index >= 0 && index < PortCount && d.session.SetPortPower(index, on)
 	})
 }
 
-// SetPortTimer arms one port's countdown.
-func (c *Controller) SetPortTimer(index int, seconds int) bool {
+// SetPortTimer arms one port's countdown on one charger.
+func (c *Controller) SetPortTimer(id string, index, seconds int) bool {
 	return c.ask(func() bool {
-		return index >= 0 && index < PortCount && seconds >= 0 &&
-			c.session.SetPortTimer(index, uint32(seconds))
+		d := c.devices[id]
+		return d != nil && index >= 0 && index < PortCount && seconds >= 0 &&
+			d.session.SetPortTimer(index, uint32(seconds))
 	})
 }
 
-// SetChargingMode switches the charging profile.
-func (c *Controller) SetChargingMode(mode int) bool {
+// SetChargingMode switches one charger's charging profile.
+func (c *Controller) SetChargingMode(id string, mode int) bool {
 	return c.ask(func() bool {
-		return (mode == 0 || mode == 1 || mode == 4) && c.session.SetChargingMode(mode)
+		d := c.devices[id]
+		return d != nil && (mode == 0 || mode == 1 || mode == 4) && d.session.SetChargingMode(mode)
 	})
 }
 
-// SetSetting sends a display setting: language, screenTimeout, brightness
-// or screenDirection.
-func (c *Controller) SetSetting(kind string, value int) bool {
+// SetSetting sends a display setting to one charger: language, screenTimeout,
+// brightness or screenDirection.
+func (c *Controller) SetSetting(id string, kind string, value int) bool {
 	return c.ask(func() bool {
+		d := c.devices[id]
+		if d == nil {
+			return false
+		}
 		var command uint16
 		switch kind {
 		case "language":
@@ -1019,13 +635,13 @@ func (c *Controller) SetSetting(kind string, value int) bool {
 		if value < 0 || value > 255 {
 			return false
 		}
-		return c.session.SendSetting(command, byte(value))
+		return d.session.SendSetting(command, byte(value))
 	})
 }
 
-// SetPortTimerOn remembers whether a port's countdown is on.
-func (c *Controller) SetPortTimerOn(index int, on bool) {
-	key := fmt.Sprintf("C%d", index+1)
+// SetPortTimerOn remembers whether one port's countdown is on.
+func (c *Controller) SetPortTimerOn(id string, index int, on bool) {
+	key := portKey(id, index)
 	_ = c.store.Update(func(p *store.Prefs) {
 		if p.PortTimers == nil {
 			p.PortTimers = make(map[string]bool)
@@ -1035,135 +651,41 @@ func (c *Controller) SetPortTimerOn(index int, on bool) {
 	c.call(func() { c.publish() })
 }
 
+func portKey(id string, index int) string {
+	return fmt.Sprintf("%s/C%d", id, index+1)
+}
+
 // MARK: presentation
 
-func (c *Controller) deviceName() string {
-	if c.identity.ProductName != "" {
-		return c.identity.ProductName
-	}
-	return c.advertised
-}
-
-func (c *Controller) designModel() string {
-	if !c.hasDevice {
-		return ""
-	}
-	if name := c.identity.ProductName; name != "" {
-		upper := strings.ToUpper(name)
-		if idx := strings.Index(upper, "A2687"); idx >= 0 {
-			return "A2687"
-		}
-	}
-	return "A2687"
-}
-
-func (c *Controller) displayName() string {
-	if !c.hasDevice {
-		return ""
-	}
-	if c.customName != "" {
-		return c.customName
-	}
-	if c.designModel() == "A2687" {
-		return "160W Prime Charger"
-	}
-	return c.deviceName()
-}
-
-func (c *Controller) portViews() [PortCount]PortView {
-	prefs := c.store.Prefs()
-	var views [PortCount]PortView
-	for i := 0; i < PortCount; i++ {
-		port := c.ports[i]
-		plugged := false
-		if port.CableCode != nil {
-			plugged = !strings.HasPrefix(*port.CableCode, "03")
-		} else if port.Power != nil {
-			plugged = *port.Power > 0.2
-		}
-		views[i] = PortView{
-			Index:    i,
-			ID:       fmt.Sprintf("C%d", i+1),
-			OutputOn: port.OutputOn,
-			Plugged:  c.hasTelemetry && plugged,
-			Power:    floatOpt(port.Power),
-			Voltage:  floatOpt(port.Voltage),
-			Current:  floatOpt(port.Current),
-			Cable:    stringOpt(port.Cable),
-			Charging: stringOpt(port.Charging),
-			TimerOn:  prefs.PortTimers[fmt.Sprintf("C%d", i+1)],
-		}
-	}
-	return views
-}
-
-func floatOpt(v *float64) OptFloat {
-	if v == nil {
-		return OptFloat{}
-	}
-	return OptFloat{Set: true, Value: v}
-}
-
-func stringOpt(v *string) OptString {
-	if v == nil {
-		return OptString{}
-	}
-	return OptString{Set: true, Value: v}
-}
-
 func (c *Controller) publish() {
-	ports := c.portViews()
 	prefs := c.store.Prefs()
-
 	snap := Snapshot{
-		State:        c.state,
-		StatusText:   c.statusText,
-		Linked:       c.linkUp || c.session.Phase() != PhaseIdle,
-		SessionReady: c.session.IsReady(),
-		Reconnecting: c.reconnecting,
-		HasDevice:    c.hasDevice,
-		Paired:       !c.forgotten,
-		Scanning:     c.state == "scanning",
-		Connecting:   c.connID != "" && !c.linkUp,
-		DeviceName:   c.deviceName(),
-		DisplayName:  c.displayName(),
-		Serial:       c.identity.Serial,
-		Firmware:     c.identity.Firmware,
-		MAC:          c.identity.MAC,
-		Model:        c.designModel(),
-		CustomName:   c.customName,
-		Ports:        ports,
-		ChargingMode: c.chargingMode,
-		HasTelemetry: c.hasTelemetry,
+		Scanning:   c.scanning,
+		State:      c.state,
+		StatusText: c.statusText,
 	}
-
-	if c.totalPower != nil {
-		v := *c.totalPower
-		snap.TotalPower = OptFloat{Set: true, Value: &v}
-	}
-	snap.History = append([]float64(nil), c.history...)
-	for i := 0; i < PortCount; i++ {
-		snap.PortHistory[i] = append([]float64(nil), c.portHistory[i]...)
-	}
-
-	remembered := prefs.RememberedID
-	for _, n := range c.nearby {
-		name := prefs.CustomNames[n.id]
-		if name == "" && n.id == remembered {
-			name = c.customName
+	for _, id := range c.order {
+		if d := c.devices[id]; d != nil {
+			snap.Devices = append(snap.Devices, d.view(prefs))
 		}
-		if name == "" {
-			name = "160W Prime Charger"
+	}
+	for _, n := range c.nearby {
+		name := n.name
+		if dev, ok := prefs.Device(n.id); ok && dev.CustomName != "" {
+			name = dev.CustomName
 		}
 		advertised := ""
 		if name != n.name {
 			advertised = n.name
 		}
+		if name == "" {
+			name = "160W Prime Charger"
+		}
 		snap.Nearby = append(snap.Nearby, NearbyDevice{
 			ID:             n.id,
 			Name:           name,
 			AdvertisedName: advertised,
-			Added:          !c.forgotten && n.id == remembered,
+			Added:          c.devices[n.id] != nil,
 			RSSI:           n.rssi,
 		})
 	}

@@ -20,8 +20,8 @@ func labelAt(labels []string, i int) string {
 }
 
 func (a *App) settingsPage(c *ui.Context) {
-	s := a.snap
-	p := a.st.Prefs()
+	ds := a.cur()
+	disp := a.st.Prefs().DeviceDisplay(ds.ID)
 
 	ui.Column(c).Fill().Children(func() {
 		a.header(c, "设置", nil)
@@ -30,7 +30,7 @@ func (a *App) settingsPage(c *ui.Context) {
 				a.sectionTitle(c, "功能设置")
 				a.cardPad(c, 8, func() {
 					a.listRow(c, listRowOpts{
-						icon: "info", label: "充电模式", value: modeLabel(s.ChargingMode), divider: true,
+						icon: "info", label: "充电模式", value: modeLabel(ds.ChargingMode), divider: true,
 						onClick: func() {
 							if a.requireSession(c) {
 								a.modeOpen = true
@@ -38,25 +38,25 @@ func (a *App) settingsPage(c *ui.Context) {
 						},
 					})
 					brightness := "—"
-					if p.Brightness >= 0 {
-						brightness = itoa(p.Brightness) + "%"
+					if disp.Brightness >= 0 {
+						brightness = itoa(disp.Brightness) + "%"
 					}
 					a.listRow(c, listRowOpts{
 						label: "屏幕亮度", value: brightness, divider: true,
 						onClick: func() {
 							a.bright = 50
-							if p.Brightness >= 0 {
-								a.bright = float64(p.Brightness)
+							if disp.Brightness >= 0 {
+								a.bright = float64(disp.Brightness)
 							}
 							a.brightOpen = true
 						},
 					})
 					a.listRow(c, listRowOpts{
-						label: "熄屏时间", value: labelAt(screenOffLabels, p.ScreenOff), divider: true,
+						label: "熄屏时间", value: labelAt(screenOffLabels, disp.ScreenOff), divider: true,
 						onClick: func() { a.screenOffOpen = true },
 					})
 					a.listRow(c, listRowOpts{
-						label: "屏幕旋转", value: labelAt(rotationLabels, p.Rotation), divider: true,
+						label: "屏幕旋转", value: labelAt(rotationLabels, disp.Rotation), divider: true,
 						onClick: func() { a.rotationOpen = true },
 					})
 					a.listRow(c, listRowOpts{label: "实验室功能", divider: true, onClick: func() {
@@ -72,72 +72,62 @@ func (a *App) settingsPage(c *ui.Context) {
 
 				a.sectionTitle(c, "通用设置")
 				a.cardPad(c, 8, func() {
-					name := "—"
-					if s.HasDevice {
-						name = textOr(s.DisplayName)
-					}
 					a.listRow(c, listRowOpts{
-						label: "设备名称", value: name, divider: true,
+						label: "设备名称", value: textOr(ds.DisplayName), divider: true,
 						onClick: func() {
-							if !s.HasDevice {
-								c.Toast("请先连接设备")
-								return
-							}
-							a.renameName = s.DisplayName
-							if s.CustomName != "" {
-								a.renameName = s.CustomName
+							a.renameName = ds.DisplayName
+							if ds.CustomName != "" {
+								a.renameName = ds.CustomName
 							}
 							a.renameOpen = true
 						},
 					})
 					a.listRow(c, listRowOpts{
-						label: "SN", value: textOr(s.Serial), mono: true, divider: true,
+						label: "SN", value: textOr(ds.Serial), mono: true, divider: true,
 						onClick: func() {
-							if s.Serial == "" {
+							if ds.Serial == "" {
 								c.Toast("暂无 SN")
 								return
 							}
-							c.WriteClipboard(s.Serial)
+							c.WriteClipboard(ds.Serial)
 							c.Toast("SN 已复制")
 						},
 					})
-					a.listRow(c, listRowOpts{label: "蓝牙 MAC", value: textOr(s.MAC), mono: true, divider: true})
+					a.listRow(c, listRowOpts{label: "蓝牙 MAC", value: textOr(ds.MAC), mono: true, divider: true})
 					a.listRow(c, listRowOpts{label: "帮助和反馈", divider: true, onClick: func() {
 						c.Toast("该功能暂未支持")
 					}})
 					a.listRow(c, listRowOpts{
-						label: "固件升级", value: textOr(s.Firmware), mono: true, divider: true,
+						label: "固件升级", value: textOr(ds.Firmware), mono: true, divider: true,
 						onClick: func() { c.Toast("固件升级暂未支持") },
 					})
 					a.listRow(c, listRowOpts{label: "恢复默认设置", divider: true, onClick: func() {
 						c.Toast("该功能暂未支持")
 					}})
 					label := "重新连接"
-					if s.Linked {
+					if ds.Linked {
 						label = "断开连接"
 					}
 					a.listRow(c, listRowOpts{
 						label: label, labelColor: colDeep,
 						onClick: func() {
-							if s.Linked {
-								a.dev.DisconnectDevice()
+							if ds.Linked {
+								a.dev.DisconnectDevice(ds.ID)
 								c.Toast("已断开，可重新连接")
 							} else {
-								a.dev.ConnectNow()
-								c.Toast("正在寻找充电器…")
+								a.dev.ConnectDevice(ds.ID)
+								c.Toast("正在连接充电器…")
 							}
 						},
 					})
 				})
 
-				if s.Paired {
-					a.cardPad(c, 8, func() {
-						a.listRow(c, listRowOpts{
-							label: "删除设备", labelColor: colDanger,
-							onClick: func() { a.forgetOpen = true },
-						})
+				a.cardPad(c, 8, func() {
+					a.listRow(c, listRowOpts{
+						label: "删除设备", labelColor: colDanger,
+						onClick: func() { a.forgetOpen = true },
 					})
-				}
+				})
 
 				a.listRow(c, listRowOpts{label: "退出 AnkerLinker", labelColor: colInkSoft, onClick: a.quit})
 			})
@@ -152,30 +142,40 @@ func (a *App) settingsPage(c *ui.Context) {
 	a.forgetSheet(c)
 }
 
-func (a *App) sendIndexSetting(c *ui.Context, kind string, index int, save func(*store.Prefs)) {
-	if !a.snap.SessionReady {
+func (a *App) sendIndexSetting(c *ui.Context, kind string, index int, apply func(*store.Display)) {
+	ds := a.cur()
+	if !ds.SessionReady {
 		c.Toast("设备未连接，设置未下发")
 		return
 	}
-	if !a.dev.SetSetting(kind, index) {
+	if !a.dev.SetSetting(ds.ID, kind, index) {
 		c.Toast("设置下发失败")
 		return
 	}
-	_ = a.st.Update(save)
+	_ = a.st.Update(func(p *store.Prefs) {
+		if p.Displays == nil {
+			p.Displays = make(map[string]store.Display)
+		}
+		d := p.DeviceDisplay(ds.ID)
+		apply(&d)
+		p.Displays[ds.ID] = d
+	})
 	c.Toast("设置已下发")
 }
 
 func (a *App) screenOffSheet(c *ui.Context) {
-	p := a.st.Prefs()
-	a.optionSheet(c, &a.screenOffOpen, "熄屏时间", screenOffLabels, labelAt(screenOffLabels, p.ScreenOff), func(i int) {
-		a.sendIndexSetting(c, "screenTimeout", i, func(p *store.Prefs) { p.ScreenOff = i })
+	ds := a.cur()
+	disp := a.st.Prefs().DeviceDisplay(ds.ID)
+	a.optionSheet(c, &a.screenOffOpen, "熄屏时间", screenOffLabels, labelAt(screenOffLabels, disp.ScreenOff), func(i int) {
+		a.sendIndexSetting(c, "screenTimeout", i, func(d *store.Display) { d.ScreenOff = i })
 	})
 }
 
 func (a *App) rotationSheet(c *ui.Context) {
-	p := a.st.Prefs()
-	a.optionSheet(c, &a.rotationOpen, "屏幕旋转", rotationLabels, labelAt(rotationLabels, p.Rotation), func(i int) {
-		a.sendIndexSetting(c, "screenDirection", i, func(p *store.Prefs) { p.Rotation = i })
+	ds := a.cur()
+	disp := a.st.Prefs().DeviceDisplay(ds.ID)
+	a.optionSheet(c, &a.rotationOpen, "屏幕旋转", rotationLabels, labelAt(rotationLabels, disp.Rotation), func(i int) {
+		a.sendIndexSetting(c, "screenDirection", i, func(d *store.Display) { d.Rotation = i })
 	})
 }
 
@@ -190,13 +190,14 @@ func (a *App) brightnessSheet(c *ui.Context) {
 			if a.pillButton(c, "保存", colAccent, colSurface, 40) {
 				next := int(math.Round(a.bright))
 				a.brightOpen = false
-				a.sendIndexSetting(c, "brightness", next, func(p *store.Prefs) { p.Brightness = next })
+				a.sendIndexSetting(c, "brightness", next, func(d *store.Display) { d.Brightness = next })
 			}
 		})
 	})
 }
 
 func (a *App) renameSheet(c *ui.Context) {
+	ds := a.cur()
 	ui.Modal(c, &a.renameOpen, func() {
 		ui.Column(c).Width(300).Gap(14).Children(func() {
 			a.dialogTitle(c, "重命名设备")
@@ -206,7 +207,7 @@ func (a *App) renameSheet(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(10).Children(func() {
 				a.dialogButton(c, "取消", false, colDanger, func() { a.renameOpen = false })
 				a.dialogButton(c, "保存", true, colDanger, func() {
-					a.dev.SetCustomName(a.renameName)
+					a.dev.SetCustomName(ds.ID, a.renameName)
 					a.renameOpen = false
 					if strings.TrimSpace(a.renameName) == "" {
 						c.Toast("已恢复默认名称")
@@ -220,6 +221,7 @@ func (a *App) renameSheet(c *ui.Context) {
 }
 
 func (a *App) forgetSheet(c *ui.Context) {
+	ds := a.cur()
 	ui.Modal(c, &a.forgetOpen, func() {
 		ui.Column(c).Width(300).Gap(14).Children(func() {
 			a.dialogTitle(c, "删除设备？")
@@ -229,7 +231,9 @@ func (a *App) forgetSheet(c *ui.Context) {
 				a.dialogButton(c, "取消", false, colDanger, func() { a.forgetOpen = false })
 				a.dialogButton(c, "删除", true, colDanger, func() {
 					a.forgetOpen = false
-					a.dev.ForgetDevice()
+					a.dev.ForgetDevice(ds.ID)
+					a.selID = ""
+					a.stack = nil
 					a.page = pageDevices
 					a.tab = 0
 					c.Toast("已删除设备，可点击右上角 + 重新添加")
