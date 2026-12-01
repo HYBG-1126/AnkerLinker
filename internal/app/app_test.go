@@ -292,3 +292,71 @@ func TestSendIndexSettingRequiresSession(t *testing.T) {
 		t.Fatalf("下发设置 = %v, want brightness", f.settings)
 	}
 }
+
+func TestOverviewDashboard(t *testing.T) {
+	a, _ := newTestApp(t, connectedSnap())
+	a.docks = &fakeDocks{snap: dockSnap()}
+	a.refresh()
+	a.selID = "dev-1"
+	a.page = pageDevice
+	// 默认与最小窗口尺寸下总览都要停稳。
+	for _, size := range [][2]int{{1080, 700}, {900, 620}} {
+		tt := ui.NewTester(a.desktopView, size[0], size[1])
+		tt.Frame()
+		if tt.FramePending() {
+			t.Fatalf("总览页在 %dx%d 未停稳", size[0], size[1])
+		}
+	}
+
+	// 点击产品舞台右上角的“设定”进入设置页。
+	tt := ui.NewTester(a.desktopView, 1080, 700)
+	tt.Frame()
+	tt.ClickAt(528, 225)
+	tt.Frame()
+	if a.page != pageSettings {
+		t.Fatalf("点击设定后 page = %d, want %d", a.page, pageSettings)
+	}
+}
+
+func TestDesktopViewFrames(t *testing.T) {
+	a, _ := newTestApp(t, connectedSnap())
+	a.docks = &fakeDocks{snap: dockSnap()}
+	a.refresh()
+	tt := ui.NewTester(a.desktopView, 1080, 700)
+	for _, p := range []pageID{pageDevices, pageDevice, pageRealtime, pageSettings, pageLogs, pageDock} {
+		a.page = p
+		tt.Frame()
+	}
+	if tt.FramePending() {
+		t.Fatal("主窗口视图未停稳")
+	}
+
+	a2, _ := newTestApp(t, anker.Snapshot{})
+	tt2 := ui.NewTester(a2.desktopView, 900, 620)
+	tt2.Frame()
+	if tt2.FramePending() {
+		t.Fatal("空状态主窗口未停稳")
+	}
+}
+
+func TestDesktopSidebarSelects(t *testing.T) {
+	a, _ := newTestApp(t, connectedSnap())
+	a.docks = &fakeDocks{snap: dockSnap()}
+	a.refresh()
+	a.selID = "dev-1"
+	a.page = pageDevice
+	tt := ui.NewTester(a.desktopView, 1080, 700)
+	tt.Frame()
+
+	tt.ClickAt(132, 209) // 侧栏的扩展坞行
+	tt.Frame()
+	if a.selID != "tb-1" || a.page != pageDock {
+		t.Fatalf("点击扩展坞后 selID/page = %q/%d, want tb-1/%d", a.selID, a.page, pageDock)
+	}
+
+	tt.ClickAt(132, 124) // 侧栏的充电器行
+	tt.Frame()
+	if a.selID != "dev-1" || a.page != pageDevice {
+		t.Fatalf("点击充电器后 selID/page = %q/%d, want dev-1/%d", a.selID, a.page, pageDevice)
+	}
+}

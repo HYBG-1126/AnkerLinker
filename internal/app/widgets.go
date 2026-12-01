@@ -211,16 +211,23 @@ func (a *App) roundToggle(c *ui.Context, name string, filled, on, dimmed bool) b
 
 // sparkline draws the power history as the filled line of qml/Sparkline.qml.
 func (a *App) sparkline(c *ui.Context, values []float64, height float32) {
+	a.sparklineScale(c, values, height, 0)
+}
+
+// sparklineScale is sparkline with a fixed ceiling when maxV > 0, so the
+// curve keeps its scale as the history grows.
+func (a *App) sparklineScale(c *ui.Context, values []float64, height float32, maxV float64) {
 	ui.Box(c).FillWidth().Height(height).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, colLine)
 		if len(values) < 2 || r.W <= 0 {
 			return
 		}
-		maxV := 0.0
-		for _, v := range values {
-			maxV = math.Max(maxV, v)
+		if maxV <= 0 {
+			for _, v := range values {
+				maxV = math.Max(maxV, v)
+			}
+			maxV = math.Max(maxV*1.15, 5)
 		}
-		maxV = math.Max(maxV*1.15, 5)
 		step := r.W / float32(len(values)-1)
 		pointAt := func(i int) (float32, float32) {
 			x := r.X + float32(i)*step
@@ -251,6 +258,23 @@ func (a *App) sparkline(c *ui.Context, values []float64, height float32) {
 			To:    ui.RGBA(16, 195, 221, 0),
 		})
 		p.StrokePath(&line, 2, colAccent)
+	})
+}
+
+// progressBar is the rounded budget bar of the overview summary.
+func (a *App) progressBar(c *ui.Context, fraction, height float32) {
+	ui.Box(c).FillWidth().Height(height).Draw(func(p *ui.Painter, r ui.Rect) {
+		radius := r.H / 2
+		p.Fill(r, colLine, radius)
+		if fraction <= 0 {
+			return
+		}
+		if fraction > 1 {
+			fraction = 1
+		}
+		fill := r
+		fill.W = float32(math.Max(float64(r.W*fraction), float64(r.H)))
+		p.Fill(fill, colAccent, radius)
 	})
 }
 

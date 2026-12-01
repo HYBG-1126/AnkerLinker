@@ -58,11 +58,12 @@ const (
 
 // App is the state the window's view reads and its handlers change.
 type App struct {
-	dev   device
-	docks dockSource
-	st    *store.Store
-	tray  *mygo.Tray
-	win   *mygo.Window
+	dev     device
+	docks   dockSource
+	st      *store.Store
+	tray    *mygo.Tray
+	win     *mygo.Window
+	mainWin *mygo.Window
 
 	snap anker.Snapshot
 	// dockSnap is the Thunderbolt docks the system currently reports.
@@ -110,7 +111,7 @@ func New(dev device, docks dockSource, st *store.Store) *App {
 func (a *App) Run() {
 	mygo.App.WhenReady(func() {
 		mygo.App.SetName("AnkerLinker")
-		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
 		mygo.App.OnWindowAllClosed(func() {})
 		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 			a.dev.Stop()
@@ -123,19 +124,15 @@ func (a *App) Run() {
 		a.loadAssets()
 		a.createTray()
 		a.createWindow()
+		a.createMainWindow()
 
 		a.refresh()
-		a.dev.SetOnChange(func() {
-			a.win.Update(func() { a.refresh() })
-		})
-		a.docks.SetOnChange(func() {
-			a.win.Update(func() { a.refresh() })
-		})
+		a.dev.SetOnChange(a.notify)
+		a.docks.SetOnChange(a.notify)
+		mygo.App.OnActivate(func(bool) { a.showMain() })
 		a.dev.Start()
 		a.docks.Start()
-		time.AfterFunc(400*time.Millisecond, func() {
-			a.win.Update(func() { a.show() })
-		})
+		time.AfterFunc(400*time.Millisecond, a.showMain)
 	})
 	if err := mygo.App.Run(); err != nil {
 		panic(err)
@@ -160,7 +157,8 @@ func (a *App) loadAssets() {
 
 func (a *App) createTray() {
 	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "显示 AnkerLinker", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
+		{Label: "打开主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.showMain() }},
+		{Label: "显示快速面板", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
 		mygo.Separator(),
 		{Label: "退出 AnkerLinker", Accelerator: "CmdOrCtrl+Q", Click: func(*mygo.MenuItem, *mygo.Window) { a.quit() }},
 	})
@@ -220,6 +218,24 @@ func (a *App) show() {
 	}
 	a.win.Show()
 	a.win.Focus()
+}
+
+func (a *App) showMain() {
+	if a.mainWin == nil {
+		return
+	}
+	a.mainWin.Show()
+	a.mainWin.Focus()
+}
+
+// notify refreshes both windows from the controllers' latest state.
+func (a *App) notify() {
+	if a.win != nil {
+		a.win.Update(func() { a.refresh() })
+	}
+	if a.mainWin != nil {
+		a.mainWin.Update(func() { a.refresh() })
+	}
 }
 
 // refresh takes the controllers' state for the next frame.

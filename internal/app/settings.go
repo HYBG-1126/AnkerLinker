@@ -59,15 +59,6 @@ func (a *App) settingsPage(c *ui.Context) {
 						label: "屏幕旋转", value: labelAt(rotationLabels, disp.Rotation), divider: true,
 						onClick: func() { a.rotationOpen = true },
 					})
-					a.listRow(c, listRowOpts{label: "实验室功能", divider: true, onClick: func() {
-						c.Toast("实验室功能由安克云端下发，桌面端暂不支持")
-					}})
-					a.listRow(c, listRowOpts{label: "屏保设置", divider: true, onClick: func() {
-						c.Toast("自定义屏保需安克云端下发图片，桌面端暂不支持")
-					}})
-					a.listRow(c, listRowOpts{label: "协议管理", onClick: func() {
-						c.Toast("该功能暂未支持")
-					}})
 				})
 
 				a.sectionTitle(c, "通用设置")
@@ -94,16 +85,6 @@ func (a *App) settingsPage(c *ui.Context) {
 						},
 					})
 					a.listRow(c, listRowOpts{label: "蓝牙 MAC", value: textOr(ds.MAC), mono: true, divider: true})
-					a.listRow(c, listRowOpts{label: "帮助和反馈", divider: true, onClick: func() {
-						c.Toast("该功能暂未支持")
-					}})
-					a.listRow(c, listRowOpts{
-						label: "固件升级", value: textOr(ds.Firmware), mono: true, divider: true,
-						onClick: func() { c.Toast("固件升级暂未支持") },
-					})
-					a.listRow(c, listRowOpts{label: "恢复默认设置", divider: true, onClick: func() {
-						c.Toast("该功能暂未支持")
-					}})
 					label := "重新连接"
 					if ds.Linked {
 						label = "断开连接"
@@ -128,8 +109,6 @@ func (a *App) settingsPage(c *ui.Context) {
 						onClick: func() { a.forgetOpen = true },
 					})
 				})
-
-				a.listRow(c, listRowOpts{label: "退出 AnkerLinker", labelColor: colInkSoft, onClick: a.quit})
 			})
 		})
 	})

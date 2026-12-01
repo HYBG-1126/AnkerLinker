@@ -7,7 +7,6 @@
   "icon": "resources/icon.png",
   "macos": {
     "infoPlist": {
-      "LSUIElement": true,
       "LSMinimumSystemVersion": "13.0",
       "NSBluetoothAlwaysUsageDescription": "AnkerLinker 需要使用蓝牙连接安克充电器，读取端口功率并下发控制指令。"
     }
