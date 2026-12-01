@@ -17,3 +17,6 @@ release/
 
 # mygo native scratch
 .mygo-call-*
+
+# Cloud-sync sidecar files
+*.baiduyun.*
