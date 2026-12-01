@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -107,6 +108,9 @@ func (a *App) Run() {
 			a.win.Update(func() { a.refresh() })
 		})
 		a.dev.Start()
+		time.AfterFunc(400*time.Millisecond, func() {
+			a.win.Update(func() { a.show() })
+		})
 	})
 	if err := mygo.App.Run(); err != nil {
 		panic(err)
@@ -160,6 +164,7 @@ func (a *App) createWindow() {
 		Title:             "AnkerLinker",
 		Width:             380,
 		Height:            660,
+		Hidden:            true,
 		Frameless:         true,
 		Transparent:       true,
 		CornerRadius:      18,
