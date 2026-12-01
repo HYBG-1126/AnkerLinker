@@ -1,8 +1,10 @@
 # macOS
 .DS_Store
 
-# Qt build output
+# Builds (MyGo and the former Qt project)
 build/
+.mygo/
+mygo_windows_*.syso
 
 # Release artifacts
 release/

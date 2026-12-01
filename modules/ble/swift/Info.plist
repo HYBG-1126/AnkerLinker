@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>AnkerLinker 需要使用蓝牙连接安克充电器，读取端口功率并下发控制指令。</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>AnkerLinker 需要使用蓝牙连接安克充电器，读取端口功率并下发控制指令。</string>
+</dict>
+</plist>
