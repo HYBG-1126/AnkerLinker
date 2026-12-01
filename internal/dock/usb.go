@@ -16,6 +16,13 @@ import (
 type USBDevice struct {
 	Name  string
 	Speed string // "USB 3.x" or "USB 2.0"
+	// HubPath locates the device on the dock's internal hub wiring, e.g.
+	// "usb2:1.4.2.1" — the bus its tree hangs off plus one number per hub
+	// level down to the port it plugs into. A port's numbers are fixed by
+	// the board, so a path calibrated once against a known connector
+	// attributes every device seen on it; "" when the device does not sit
+	// behind an attributable hub.
+	HubPath string
 }
 
 // Display is an external screen the system drives.
@@ -165,6 +172,48 @@ func (n *usbNode) displayName() string {
 	return n.name
 }
 
+// hubPath names where a device sits: the bus its tree hangs off plus the
+// dotted port path, e.g. "usb2:1.4.2.1"; "" when it has no location.
+func hubPath(n *usbNode) string {
+	i := strings.IndexByte(n.name, '@')
+	if i < 0 {
+		return ""
+	}
+	bus := "usb2"
+	if n.usb3() {
+		bus = "usb3"
+	}
+	return bus + ":" + locPath(n.name[i+1:])
+}
+
+// locPath turns an ioreg location id into its dotted port path, e.g.
+// 0x00142100 into "1.4.2.1": one hex nibble per hub level above the
+// speed byte, root first, unused deep levels dropped.
+func locPath(loc string) string {
+	v, err := strconv.ParseUint(loc, 16, 64)
+	if err != nil || v == 0 {
+		return ""
+	}
+	v >>= 8
+	var digits []int
+	for v > 0 {
+		digits = append(digits, int(v&0xf))
+		v >>= 4
+	}
+	// digits run deepest port first; drop the levels past the device.
+	for len(digits) > 0 && digits[0] == 0 {
+		digits = digits[1:]
+	}
+	if len(digits) == 0 {
+		return ""
+	}
+	parts := make([]string, len(digits))
+	for i, d := range digits {
+		parts[len(digits)-1-i] = strconv.Itoa(d)
+	}
+	return strings.Join(parts, ".")
+}
+
 // parseUSB walks the dump and returns the accessories and network
 // adapters attached through dock hub trees. A leaf is a device without
 // device-class children; interface children of a composite device do not
@@ -195,7 +244,7 @@ func parseUSB(data []byte, dockAttached bool) (devices []USBDevice, nics []usbNo
 					if n.usb3() {
 						speed = "USB 3.x"
 					}
-					devices = append(devices, USBDevice{Name: name, Speed: speed})
+					devices = append(devices, USBDevice{Name: name, Speed: speed, HubPath: hubPath(n)})
 				}
 			}
 			for _, k := range n.kids {

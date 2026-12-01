@@ -132,7 +132,7 @@ func dockSnap() []dock.Info {
 			{Index: 4, Status: "空闲", Speed: "Up to 40 Gb/s", Micro: "1.9.0"},
 		},
 		USB: []dock.USBDevice{
-			{Name: "G502 HERO Gaming Mouse", Speed: "USB 2.0"},
+			{Name: "G502 HERO Gaming Mouse", Speed: "USB 2.0", HubPath: "usb2:1.4.3"},
 			{Name: "USB Storage", Speed: "USB 3.x"},
 		},
 		Displays: []dock.Display{{Name: "M140F2", Resolution: "1920 × 1200 · 60 Hz"}},
@@ -407,12 +407,26 @@ func TestDockDashboard(t *testing.T) {
 		"USB-A（前面板）", "USB-C（前面板 1）", "USB-C（前面板 2）",
 		"USB-A（后面板 1）", "USB-A（后面板 2）", "合计 45 W",
 		"G502 HERO Gaming Mouse", "USB Storage",
+		"以下设备挂在尚未校准的内部口上",
 		"DisplayPort 2.1", "HDMI 2.1", "3.5 mm 复合音频", "M140F2",
 		"SD 卡槽", "microSD（TF）卡槽", "2.5GbE 有线网口",
 	} {
 		if !hasText(tt, want) {
 			t.Fatalf("扩展坞仪表盘缺少 %q", want)
 		}
+	}
+
+	// 校准过的设备归位到所在端口行下，未校准的留在组里。
+	frontA, _ := tt.Find("USB-A（前面板）")
+	mouse, ok := tt.Find("G502 HERO Gaming Mouse")
+	frontC, _ := tt.Find("USB-C（前面板 1）")
+	if !ok || mouse.Y <= frontA.Y || mouse.Y >= frontC.Y {
+		t.Fatalf("鼠标应列在前面板 USB-A 行下: 前 %v 鼠标 %v 后 %v", frontA, mouse, frontC)
+	}
+	note, ok := tt.Find("以下设备挂在尚未校准的内部口上，暂无法归到具体端口")
+	storage, storageOk := tt.Find("USB Storage")
+	if !ok || !storageOk || storage.Y <= note.Y {
+		t.Fatalf("未归属设备应列在说明行下: %v %v", note, storage)
 	}
 
 	// 接口卡片在桌面固定高度内可滚到底部的存储与网络分组。

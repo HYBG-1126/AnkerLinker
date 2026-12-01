@@ -202,8 +202,7 @@ type portSpot struct {
 }
 
 // portSpots maps a port row's id to its place on the diagram.
-var portSpots = map[string]portSpot{
-	"tb-up":         {0.539, 0.631, "上行口"},
+var portSpots = map[string]portSpot{	"tb-up":         {0.539, 0.631, "上行口"},
 	"tb-down-1":     {0.624, 0.635, "下行口 1"},
 	"tb-down-2":     {0.706, 0.637, "下行口 2"},
 	"usb-a-front":   {0.443, 0.350, "USB-A 前"},
@@ -217,6 +216,15 @@ var portSpots = map[string]portSpot{
 	"sd":            {0.095, 0.290, "SD"},
 	"tf":            {0.110, 0.325, "TF"},
 	"eth":           {0.708, 0.574, "2.5G 网口"},
+}
+
+// usbPortMap ties a USB device's hub port path to the port row it sits
+// behind, one entry per calibrated A83B5 connector: the path was read
+// off ioreg while a device sat in that physical port, so every device
+// seen on it afterwards attributes the same way. Paths missing here
+// keep their device in the loose group below the rows.
+var usbPortMap = map[string]string{
+	"usb2:1.4.3": "usb-a-front", // G502 鼠标，前面板 USB-A
 }
 
 // tbUpstream returns the upstream receptacle the dock firmware reported.
@@ -274,10 +282,10 @@ func (a *App) dockUsageRows(c *ui.Context, dk dock.Info) {
 }
 
 // a83b5PortRows lists all fourteen physical ports of the A83B5 by their
-// professional names. macOS only vouches for the Thunderbolt receptacles,
-// the display and the wired link; the rest stay "—" instead of a guess.
-// Devices seen behind the dock follow their group because the system
-// never attributes them to one physical port.
+// professional names. macOS vouches for the Thunderbolt receptacles, the
+// display and the wired link; the USB ports read the dock's internal hub
+// tree, with devices attributed to connectors through usbPortMap. Ports
+// without a calibrated path stay "—" instead of a guess.
 func (a *App) a83b5PortRows(c *ui.Context, dk dock.Info) {
 	a.dockSectionLabel(c, "雷电接口")
 	upSub := "连接电脑"
@@ -300,16 +308,45 @@ func (a *App) a83b5PortRows(c *ui.Context, dk dock.Info) {
 	}
 
 	a.dockSectionDivider(c, "USB")
-	a.dockPortRow(c, "usb-a-front", "USB-A（前面板）", "10 Gbps", "", portUnknown)
-	a.dockPortRow(c, "usb-c-front-1", "USB-C（前面板 1）", "10 Gbps · 合计 45 W", "", portUnknown)
-	a.dockPortRow(c, "usb-c-front-2", "USB-C（前面板 2）", "10 Gbps · 合计 45 W", "", portUnknown)
-	a.dockPortRow(c, "usb-a-back-1", "USB-A（后面板 1）", "10 Gbps", "", portUnknown)
-	a.dockPortRow(c, "usb-a-back-2", "USB-A（后面板 2）", "10 Gbps", "", portUnknown)
+	// 每个设备挂在内部 hub 的哪个口是系统报告的硬件事实；校准表把
+	// hub 口对到机身丝印，没校准过的留在未归属组。
+	byPort := map[string][]dock.USBDevice{}
+	var loose []dock.USBDevice
+	for _, u := range dk.USB {
+		if row, has := usbPortMap[u.HubPath]; has {
+			byPort[row] = append(byPort[row], u)
+		} else {
+			loose = append(loose, u)
+		}
+	}
+	// 有无法归属的设备时，空端口不能装作空闲——它可能就插在那个口上。
+	vacant := portIdle
+	if len(loose) > 0 {
+		vacant = portUnknown
+	}
+	usbRow := func(id, label, sub string) {
+		st := vacant
+		if len(byPort[id]) > 0 {
+			st = portInUse
+		}
+		a.dockPortRow(c, id, label, sub, "", st)
+		for _, u := range byPort[id] {
+			a.dockDeviceRow(c, u.Name, "", u.Speed)
+		}
+	}
+	usbRow("usb-a-front", "USB-A（前面板）", "10 Gbps")
+	usbRow("usb-c-front-1", "USB-C（前面板 1）", "10 Gbps · 合计 45 W")
+	usbRow("usb-c-front-2", "USB-C（前面板 2）", "10 Gbps · 合计 45 W")
+	usbRow("usb-a-back-1", "USB-A（后面板 1）", "10 Gbps")
+	usbRow("usb-a-back-2", "USB-A（后面板 2）", "10 Gbps")
 	if len(dk.USB) == 0 {
 		a.dockEmptyRow(c, "未接入 USB 外设")
 	}
-	for _, u := range dk.USB {
-		a.dockDeviceRow(c, u.Name, "", u.Speed)
+	if len(loose) > 0 {
+		a.dockNoteRow(c, "以下设备挂在尚未校准的内部口上，暂无法归到具体端口")
+		for _, u := range loose {
+			a.dockDeviceRow(c, u.Name, "", u.Speed)
+		}
 	}
 
 	a.dockSectionDivider(c, "视频与音频")

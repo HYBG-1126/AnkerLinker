@@ -25,8 +25,8 @@ func loadUSBFixture(t *testing.T) []byte {
 func TestParseUSBFindsDockAccessories(t *testing.T) {
 	devices, nics := parseUSB(loadUSBFixture(t), true)
 	want := []USBDevice{
-		{Name: "G502 HERO Gaming Mouse", Speed: "USB 2.0"},
-		{Name: "USB Storage", Speed: "USB 3.x"},
+		{Name: "G502 HERO Gaming Mouse", Speed: "USB 2.0", HubPath: "usb2:1.4.2.1"},
+		{Name: "USB Storage", Speed: "USB 3.x", HubPath: "usb3:2.4.2.3"},
 	}
 	if len(devices) != len(want) {
 		t.Fatalf("USB 设备 = %+v, want %+v", devices, want)
@@ -38,6 +38,51 @@ func TestParseUSBFindsDockAccessories(t *testing.T) {
 	}
 	if len(nics) != 1 || nics[0].displayName() != "USB 10_100_1G_2_5G LAN" {
 		t.Fatalf("网卡 = %+v, want USB 10_100_1G_2_5G LAN", nics)
+	}
+}
+
+func TestLocPath(t *testing.T) {
+	for loc, want := range map[string]string{
+		"00142100": "1.4.2.1", // 鼠标：根口1 → VIA①口4 → VIA②口2 → 口1
+		"00242300": "2.4.2.3", // U盘
+		"00242400": "2.4.2.4", // 内置网卡
+		"00150000": "1.5",     // 雷电控制器复合设备，深处的空层要丢掉
+		"00110000": "1.1",
+		"00000000": "",        // 无效
+		"zz":       "",        // 非十六进制
+	} {
+		if got := locPath(loc); got != want {
+			t.Fatalf("locPath(%q) = %q, want %q", loc, got, want)
+		}
+	}
+}
+
+func TestHubPathFollowsBus(t *testing.T) {
+	roots := parseUSBTree(loadUSBFixture(t))
+	var mouse, storage *usbNode
+	var walk func(n *usbNode)
+	walk = func(n *usbNode) {
+		switch {
+		case strings.HasPrefix(n.name, "G502"):
+			mouse = n
+		case strings.HasPrefix(n.name, "USB Storage"):
+			storage = n
+		}
+		for _, k := range n.kids {
+			walk(k)
+		}
+	}
+	for _, r := range roots {
+		walk(r)
+	}
+	if mouse == nil || storage == nil {
+		t.Fatal("夹具里找不到鼠标或 U盘")
+	}
+	if got := hubPath(mouse); got != "usb2:1.4.2.1" {
+		t.Fatalf("鼠标 hubPath = %q, want usb2:1.4.2.1", got)
+	}
+	if got := hubPath(storage); got != "usb3:2.4.2.3" {
+		t.Fatalf("U盘 hubPath = %q, want usb3:2.4.2.3", got)
 	}
 }
 
