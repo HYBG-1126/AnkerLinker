@@ -185,6 +185,11 @@ func (a *App) debugSelectDock() {
 			if len(a.dockSnap) > 0 {
 				a.selID = a.dockSnap[0].UID
 				a.page = pageDock
+				// Also pick a port row so the selected-hotspot display can
+				// be checked: the dot and its label only show then.
+				if a.selPort == "" {
+					a.selPort = "usb-c-front-1"
+				}
 				a.refresh()
 			}
 		})

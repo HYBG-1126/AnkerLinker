@@ -20,8 +20,9 @@
     height: 100%;
     --progress-bar-height: 0px;
   }
-  /* 每个接口一枚圆点；背面/遮挡时 model-viewer 通过 data-visibility-attribute
-     摘掉 data-on，点自动隐藏。选中的点展开一枚标签。 */
+  /* 热点默认不显示；选中接口行后，对应的热点在转到镜头前时亮出圆点与
+     名称标签（data-visibility-attribute 让 model-viewer 在背面/遮挡时摘掉
+     data-on，避免隔壳显示）。再次点击取消选中，圆点随之隐藏。 */
   .spot {
     position: relative;
     width: 14px;
@@ -35,7 +36,7 @@
     opacity: 0;
     pointer-events: none;
   }
-  .spot[data-on] {
+  .spot.sel[data-on] {
     opacity: 1;
     pointer-events: auto;
   }
