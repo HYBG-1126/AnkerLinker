@@ -313,7 +313,8 @@ func (a *App) a83b5PortRows(c *ui.Context, dk dock.Info) {
 	}
 
 	a.dockSectionDivider(c, "视频与音频")
-	// 有显示器时 macOS 不报告它走 DP 还是 HDMI，两个口都只能留空。
+	// 有显示器时 macOS 不报告它走 DP 还是 HDMI——画面从雷电隧道进出
+	// 扩展坞，不作为 Thunderbolt 设备枚举，具体输出口也无法归到哪一口。
 	video := portIdle
 	if len(dk.Displays) > 0 {
 		video = portUnknown
@@ -326,7 +327,14 @@ func (a *App) a83b5PortRows(c *ui.Context, dk dock.Info) {
 		if value == "" {
 			value = "已连接"
 		}
-		a.dockDeviceRow(c, d.Name, "外接显示器", value)
+		sub := "外接显示器"
+		if dk.Video {
+			sub = "外接显示器 · 经扩展坞输出"
+		}
+		a.dockDeviceRow(c, d.Name, sub, value)
+	}
+	if dk.Video {
+		a.dockNoteRow(c, "画面经扩展坞的雷电链路隧道输出；macOS 不报告它占用哪个输出口，雷电下行口因此仍显示空闲。")
 	}
 
 	a.dockSectionDivider(c, "存储与网络")
@@ -471,6 +479,14 @@ func (a *App) dockDeviceRow(c *ui.Context, label, sub, value string) {
 func (a *App) dockEmptyRow(c *ui.Context, text string) {
 	ui.Row(c).FillWidth().Padding(5, 2).Children(func() {
 		ui.Text(c, text).FontSize(12).TextColor(colSub).SingleLine()
+	})
+}
+
+// dockNoteRow is a muted explanatory line under a group, for a system
+// limit the states above cannot express.
+func (a *App) dockNoteRow(c *ui.Context, text string) {
+	ui.Row(c).FillWidth().Padding(5, 2).Children(func() {
+		ui.Text(c, text).FontSize(11).TextColor(colSub)
 	})
 }
 

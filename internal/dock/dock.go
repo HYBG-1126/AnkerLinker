@@ -45,6 +45,12 @@ type Info struct {
 	USB      []USBDevice
 	Displays []Display
 	Ethernet Ethernet
+	// Video reports a DisplayPort stream currently tunneled through the
+	// dock's Thunderbolt link (a display driven behind it). macOS does
+	// not report which output receptacle carries it — a display on a
+	// downstream port's video alt mode never enumerates as a Thunderbolt
+	// device, so those receptacles keep reading idle.
+	Video bool
 }
 
 // UpstreamSpeed is the link speed towards this Mac, or "" when unknown.
@@ -170,12 +176,14 @@ func Read() []Info {
 	watts, charging := readPower()
 	usb, eth := readUSB(len(docks) > 0)
 	displays := readDisplays()
+	video := readVideo()
 	for i := range docks {
 		docks[i].Watts = watts
 		docks[i].Charging = charging
 		docks[i].USB = usb
 		docks[i].Displays = displays
 		docks[i].Ethernet = eth
+		docks[i].Video = video
 	}
 	return docks
 }

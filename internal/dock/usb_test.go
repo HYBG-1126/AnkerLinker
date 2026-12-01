@@ -149,6 +149,26 @@ func TestMatchHardwarePort(t *testing.T) {
 	}
 }
 
+func TestParseVideoDetectsActiveTunnel(t *testing.T) {
+	active := []byte(`+-o AppleThunderboltDPOutAdapterOS2@0  <class AppleThunderboltDPOutAdapterOS2, id 0x1, registered, matched, active, busy 0 (0 ms), retain 6>
+    "HPD State" = Yes
+    "DP State" = 2
+`)
+	if !parseVideo(active) {
+		t.Fatal("DP State = 2 应识别为隧道活跃")
+	}
+	idle := []byte(`+-o AppleThunderboltDPOutAdapterOS2@0  <class AppleThunderboltDPOutAdapterOS2, id 0x1, registered, matched, active, busy 0 (0 ms), retain 6>
+    "HPD State" = No
+    "DP State" = 0
+`)
+	if parseVideo(idle) {
+		t.Fatal("DP State = 0 不应识别为隧道活跃")
+	}
+	if parseVideo([]byte("not ioreg")) {
+		t.Fatal("无 DP State 数据不应识别为隧道活跃")
+	}
+}
+
 func TestParseIfconfigAndSpeed(t *testing.T) {
 	active := []byte("en8: flags=...\n\tmedia: 2.5GbaseT <full-duplex>\n\tstatus: active\n")
 	status, media := parseIfconfig(active)

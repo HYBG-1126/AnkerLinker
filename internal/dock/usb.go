@@ -319,6 +319,25 @@ func normalizeName(s string) string {
 
 var resParts = regexp.MustCompile(`(\d+)\s*x\s*(\d+)(?: @ ([\d.]+)Hz)?`)
 
+// readVideo reports whether a DisplayPort stream is tunneled through a
+// Thunderbolt device right now: while the host drives a display behind a
+// dock, the dock's DP-out adapters flip to DP state 2 with hot plug
+// detect. macOS does not say which output receptacle carries the stream,
+// so this stays a per-dock aggregate.
+func readVideo() bool {
+	data, err := ioreg("-r", "-c", "AppleThunderboltDPOutAdapterOS2", "-w0")
+	if err != nil {
+		return false
+	}
+	return parseVideo(data)
+}
+
+// parseVideo scans an AppleThunderboltDPOutAdapterOS2 dump for an adapter
+// whose DP state reads enabled (2); idle adapters report 0.
+func parseVideo(data []byte) bool {
+	return strings.Contains(string(data), `"DP State" = 2`)
+}
+
 // readDisplays lists the external screens the system drives.
 func readDisplays() []Display {
 	data, err := profiler("SPDisplaysDataType", "-json")
