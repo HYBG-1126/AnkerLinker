@@ -43,6 +43,9 @@ type dockSource interface {
 	SetOnChange(func())
 	Start()
 	Stop()
+	// HostModel is the Mac itself, the device behind a dock's upstream
+	// port, e.g. "MacBook Pro · Apple M4 Max".
+	HostModel() string
 }
 
 type pageID int
@@ -71,6 +74,9 @@ type App struct {
 	// selID is the charger or dock the detail, realtime, settings and logs
 	// pages show.
 	selID string
+	// selPort is the dock port row the user picked to spot on the port
+	// diagram; "" shows no marker.
+	selPort string
 
 	page pageID
 	tab  int // 0 设备, 1 我的

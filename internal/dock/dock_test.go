@@ -143,3 +143,13 @@ func TestReadMergesPowerIntoDocks(t *testing.T) {
 		}
 	}
 }
+
+func TestParseHardware(t *testing.T) {
+	data := []byte(`{"SPHardwareDataType":[{"_name":"hardware_overview","machine_name":"MacBook Pro","machine_model":"Mac16,6","chip_type":"Apple M4 Max"}]}`)
+	if got := parseHardware(data); got != "MacBook Pro · Apple M4 Max" {
+		t.Fatalf("机型 = %q, want MacBook Pro · Apple M4 Max", got)
+	}
+	if got := parseHardware([]byte(`{"SPHardwareDataType":[]}`)); got != "" {
+		t.Fatalf("空数据机型 = %q, want 空", got)
+	}
+}

@@ -64,6 +64,7 @@ type Controller struct {
 
 	mu       sync.Mutex
 	docks    []Info
+	host     string
 	onChange func()
 	cancel   context.CancelFunc
 	started  bool
@@ -112,6 +113,15 @@ func (c *Controller) Snapshot() []Info {
 	return out
 }
 
+// HostModel is the Mac this app runs on — the device behind a dock's
+// upstream port, e.g. "MacBook Pro · Apple M4 Max"; "" until the first
+// poll read it.
+func (c *Controller) HostModel() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.host
+}
+
 // SetOnChange sets the callback fired after the dock list changed.
 func (c *Controller) SetOnChange(fn func()) {
 	c.mu.Lock()
@@ -121,6 +131,9 @@ func (c *Controller) SetOnChange(fn func()) {
 
 func (c *Controller) loop(ctx context.Context) {
 	defer close(c.done)
+	c.mu.Lock()
+	c.host = readHostModel()
+	c.mu.Unlock()
 	t := time.NewTicker(c.interval)
 	defer t.Stop()
 	c.poll()
@@ -187,6 +200,40 @@ func readPower() (int, bool) {
 		return 0, false
 	}
 	return parsePower(data)
+}
+
+// readHostModel reads the Mac's own name and chip once per run: it is the
+// device plugged into every dock's upstream port.
+func readHostModel() string {
+	data, err := profiler("SPHardwareDataType", "-json")
+	if err != nil {
+		return ""
+	}
+	return parseHardware(data)
+}
+
+func parseHardware(data []byte) string {
+	var root map[string]any
+	if json.Unmarshal(data, &root) != nil {
+		return ""
+	}
+	items, _ := root["SPHardwareDataType"].([]any)
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, chip := str(m["machine_name"]), str(m["chip_type"])
+		switch {
+		case name != "" && chip != "":
+			return name + " · " + chip
+		case name != "":
+			return name
+		case chip != "":
+			return chip
+		}
+	}
+	return ""
 }
 
 func parseThunderbolt(data []byte) []Info {

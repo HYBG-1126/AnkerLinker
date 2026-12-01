@@ -58,6 +58,7 @@ func optFloat(v float64) anker.OptFloat {
 
 type fakeDocks struct {
 	snap     []dock.Info
+	host     string
 	onChange func()
 	starts   int
 	stops    int
@@ -67,6 +68,7 @@ func (f *fakeDocks) Snapshot() []dock.Info { return f.snap }
 func (f *fakeDocks) SetOnChange(fn func()) { f.onChange = fn }
 func (f *fakeDocks) Start()                { f.starts++ }
 func (f *fakeDocks) Stop()                 { f.stops++ }
+func (f *fakeDocks) HostModel() string     { return f.host }
 
 func optString(v string) anker.OptString {
 	return anker.OptString{Set: true, Value: &v}
@@ -345,9 +347,43 @@ func TestDesktopViewFrames(t *testing.T) {
 	}
 }
 
+func TestThunderboltReceptacles(t *testing.T) {
+	ports := []dock.Port{
+		{Upstream: true, Index: 1, Status: "已连接", Speed: "40 Gb/s"},
+		{Index: 4, Status: "空闲", Speed: "Up to 40 Gb/s"},
+		{Index: 2, Status: "已连接", Speed: "40 Gb/s"},
+	}
+	up, has := tbUpstream(ports)
+	if !has || !up.Upstream || up.Status != "已连接" {
+		t.Fatalf("上行口 = %v %v, want 已连接", up, has)
+	}
+	down := tbDownPorts(ports)
+	if len(down) != 2 || down[0].Index != 2 || down[1].Index != 4 {
+		t.Fatalf("下行口排序 = %+v, want 2→4", down)
+	}
+	if v, st := receptacleRow(down[0]); st != portInUse || v != "40 Gb/s" {
+		t.Fatalf("下行口 1 = %q %v, want 正在使用 · 40 Gb/s", v, st)
+	}
+	if v, st := receptacleRow(down[1]); st != portIdle || v != "" {
+		t.Fatalf("下行口 2 = %q %v, want 空闲", v, st)
+	}
+	if v, st := receptacleRow(dock.Port{Status: "未知状态"}); st != portUnknown || v != "未知状态" {
+		t.Fatalf("未知状态 = %q %v, want 原样显示", v, st)
+	}
+	if v, st := ethernetRow("已连接 · 2.5 Gb/s"); st != portInUse || v != "2.5 Gb/s" {
+		t.Fatalf("网口已连接 = %q %v, want 正在使用 · 2.5 Gb/s", v, st)
+	}
+	if _, st := ethernetRow("未连接"); st != portIdle {
+		t.Fatalf("网口未连接状态 = %v, want 空闲", st)
+	}
+	if v, st := ethernetRow("未检测到"); st != portUnknown || v != "未检测到" {
+		t.Fatalf("网口未检测到 = %q %v, want 原样显示", v, st)
+	}
+}
+
 func TestDockDashboard(t *testing.T) {
 	a, _ := newTestApp(t, offlineSnap())
-	a.docks = &fakeDocks{snap: dockSnap()}
+	a.docks = &fakeDocks{snap: dockSnap(), host: "Test Mac"}
 	a.refresh()
 	a.selID = "tb-1"
 	a.page = pageDock
@@ -360,16 +396,36 @@ func TestDockDashboard(t *testing.T) {
 		}
 	}
 
-	// 接口使用情况列出真实可读的端口、外设、显示器与网口状态。
+	// 十四个接口逐行展开，标出正在使用的口和接入设备的型号。
 	tt := ui.NewTester(a.desktopView, 1080, 700)
 	tt.Frame()
 	for _, want := range []string{
-		"接口使用情况", "上行口（连接电脑）", "G502 HERO Gaming Mouse",
-		"USB Storage", "M140F2", "有线网口", "未连接", "系统供电",
+		"接口使用情况", "雷电接口",
+		"Thunderbolt 5 上行口", "连接电脑 · Test Mac",
+		"Thunderbolt 5 下行口 1", "Thunderbolt 5 下行口 2",
+		"正在使用", "40 Gb/s", "空闲",
+		"USB-A（前面板）", "USB-C（前面板 1）", "USB-C（前面板 2）",
+		"USB-A（后面板 1）", "USB-A（后面板 2）", "合计 45 W",
+		"G502 HERO Gaming Mouse", "USB Storage",
+		"DisplayPort 2.1", "HDMI 2.1", "3.5 mm 复合音频", "M140F2",
+		"SD 卡槽", "microSD（TF）卡槽", "2.5GbE 有线网口",
 	} {
-		if !accessHasText(tt, want) {
+		if !hasText(tt, want) {
 			t.Fatalf("扩展坞仪表盘缺少 %q", want)
 		}
+	}
+
+	// 接口卡片在桌面固定高度内可滚到底部的存储与网络分组。
+	head, _ := tt.Find("接口使用情况")
+	sd, sdOk := tt.Find("SD 卡槽")
+	if !sdOk {
+		t.Fatal("接口列表未构建出 SD 卡槽")
+	}
+	tt.Scroll(head.X+head.W/2, head.Y+150, 0, 600)
+	tt.Frame()
+	sd2, ok := tt.Find("SD 卡槽")
+	if !ok || sd2.W == 0 || sd2.Y >= sd.Y {
+		t.Fatalf("接口卡片滚动后 SD 卡槽未进入可视区: %v -> %v", sd, sd2)
 	}
 
 	// 扩展坞被拔掉后仪表盘给出断开状态而不是空白。
@@ -380,19 +436,42 @@ func TestDockDashboard(t *testing.T) {
 	if tt.FramePending() {
 		t.Fatal("断开状态的扩展坞仪表盘未停稳")
 	}
-	if !accessHasText(tt, "扩展坞已断开") {
+	if !hasText(tt, "扩展坞已断开") {
 		t.Fatal("断开状态未显示提示文案")
 	}
 }
 
-// accessHasText reports whether any accessible element carries the text.
-func accessHasText(tt *ui.Tester, want string) bool {
-	for _, info := range tt.AccessAll() {
-		if info.Name == want {
-			return true
-		}
+func TestDockPortSpot(t *testing.T) {
+	a, _ := newTestApp(t, offlineSnap())
+	a.docks = &fakeDocks{snap: dockSnap()}
+	a.refresh()
+	a.selID = "tb-1"
+	a.page = pageDock
+	tt := ui.NewTester(a.desktopView, 1080, 700)
+	tt.Frame()
+	row, ok := tt.Find("Thunderbolt 5 上行口")
+	if !ok || row.W == 0 {
+		t.Fatal("上行口行不可见")
 	}
-	return false
+	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	if a.selPort != "tb-up" {
+		t.Fatalf("点击上行口后 selPort = %q, want tb-up", a.selPort)
+	}
+	if tt.FramePending() {
+		t.Fatal("选中接口后视图未停稳")
+	}
+	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	if a.selPort != "" {
+		t.Fatalf("再次点击后 selPort = %q, want 空", a.selPort)
+	}
+}
+
+// hasText reports whether the last frame shows the text, clipped rows
+// included; clickable rows merge their texts into one label.
+func hasText(tt *ui.Tester, want string) bool {
+	return tt.HasText(want)
 }
 
 func TestDesktopSidebarSelects(t *testing.T) {
