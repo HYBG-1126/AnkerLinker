@@ -98,6 +98,9 @@ type App struct {
 	renameOpen    bool
 	forgetOpen    bool
 	aboutOpen     bool
+	// calibDev is the USB device whose port chooser is open, letting the
+	// user tell the app which physical port it sits in; "" shows none.
+	calibDev string
 	bright        float64
 	renameName    string
 
@@ -338,6 +341,10 @@ func (a *App) notify() {
 func (a *App) refresh() {
 	a.snap = a.dev.Snapshot()
 	a.dockSnap = a.docks.Snapshot()
+	// 校准口位选择打开时设备被拔掉，就把选择收起，避免入口悬空。
+	if a.calibDev != "" && !a.usbPresent(a.calibDev) {
+		a.calibDev = ""
+	}
 	if a.selID == "" {
 		switch {
 		case len(a.snap.Devices) > 0:

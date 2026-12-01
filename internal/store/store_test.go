@@ -83,3 +83,23 @@ func TestRoundTripKeepsDevices(t *testing.T) {
 		t.Fatal("Device(dev-1) missing")
 	}
 }
+
+func TestUSBCalibrationPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	s := Open(path)
+	if err := s.Update(func(p *Prefs) {
+		p.USBCalibration = map[string]string{
+			"usb3:2.4.2.3": "usb-a-back-1",
+			"usb2:1.4.2.2": "",
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := Open(path).Prefs().USBCalibration
+	if got["usb3:2.4.2.3"] != "usb-a-back-1" {
+		t.Fatalf("usbCalibration = %+v", got)
+	}
+	if v, ok := got["usb2:1.4.2.2"]; !ok || v != "" {
+		t.Fatalf("空覆盖应原样保留: %q %v", v, ok)
+	}
+}

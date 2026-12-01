@@ -133,7 +133,7 @@ func dockSnap() []dock.Info {
 		},
 		USB: []dock.USBDevice{
 			{Name: "G502 HERO Gaming Mouse", Speed: "USB 2.0", HubPath: "usb2:1.4.3"},
-			{Name: "USB Storage", Speed: "USB 3.x"},
+			{Name: "USB Storage", Speed: "USB 3.x", HubPath: "usb3:2.4.2.3"},
 		},
 		Displays: []dock.Display{{Name: "M140F2", Resolution: "1920 × 1200 · 60 Hz"}},
 		Ethernet: dock.Ethernet{Name: "USB 10/100/1G/2.5G LAN", Link: "未连接"},
@@ -423,7 +423,7 @@ func TestDockDashboard(t *testing.T) {
 	if !ok || mouse.Y <= frontA.Y || mouse.Y >= frontC.Y {
 		t.Fatalf("鼠标应列在前面板 USB-A 行下: 前 %v 鼠标 %v 后 %v", frontA, mouse, frontC)
 	}
-	note, ok := tt.Find("以下设备挂在尚未校准的内部口上，暂无法归到具体端口")
+	note, ok := tt.Find("以下设备挂在尚未校准的内部口上，点「校准」选择它实际插入的端口")
 	storage, storageOk := tt.Find("USB Storage")
 	if !ok || !storageOk || storage.Y <= note.Y {
 		t.Fatalf("未归属设备应列在说明行下: %v %v", note, storage)
@@ -479,6 +479,70 @@ func TestDockPortSpot(t *testing.T) {
 	tt.Frame()
 	if a.selPort != "" {
 		t.Fatalf("再次点击后 selPort = %q, want 空", a.selPort)
+	}
+}
+
+func TestUSBCalibration(t *testing.T) {
+	a, _ := newTestApp(t, offlineSnap())
+	a.docks = &fakeDocks{snap: dockSnap()}
+	a.refresh()
+	a.selID = "tb-1"
+	a.page = pageDock
+	tt := ui.NewTester(a.desktopView, 1080, 700)
+	tt.Frame()
+	if a.calibDev != "" {
+		t.Fatal("初始不应处于校准状态")
+	}
+
+	// 未归属设备的行上有校准入口；打开后列出可选口位。选择行在固定
+	// 高度的接口卡片里，先滚到 USB 分组再断言。
+	head, _ := tt.Find("接口使用情况")
+	tt.Scroll(head.X+head.W/2, head.Y+150, 0, 260)
+	tt.Frame()
+	a.calibDev = "USB Storage"
+	tt.Frame()
+	chip, ok := tt.Find("后1")
+	if !ok || chip.W == 0 {
+		t.Fatal("校准口位选择未出现")
+	}
+
+	// 点「后1」：设备的 hub 路径记到后面板 1，同时释放内置表里指向
+	// 同一口的路径，让一个端口只对应一个 hub 路径。
+	tt.ClickAt(chip.X+chip.W/2, chip.Y+chip.H/2)
+	tt.Frame()
+	if a.calibDev != "" {
+		t.Fatalf("校准完成后选择未关闭: %q", a.calibDev)
+	}
+	calib := a.st.Prefs().USBCalibration
+	if calib["usb3:2.4.2.3"] != "usb-a-back-1" {
+		t.Fatalf("校准记录 = %v, want usb3:2.4.2.3 → usb-a-back-1", calib)
+	}
+	if v, ok := calib["usb2:1.4.2.2"]; !ok || v != "" {
+		t.Fatalf("内置的后面板 1 归属未释放: %q %v", v, ok)
+	}
+
+	// 设备行随即归位到所选端口行下。
+	row, _ := tt.Find("USB-A（后面板 1）")
+	next, _ := tt.Find("USB-A（后面板 2）")
+	dev, ok := tt.Find("USB Storage")
+	if !ok || dev.Y <= row.Y || dev.Y >= next.Y {
+		t.Fatalf("校准后设备应列在后面板 1 行下: %v %v %v", row, dev, next)
+	}
+
+	// 再开一次选择并取消，不改动任何记录。
+	a.calibDev = "USB Storage"
+	tt.Frame()
+	cancel, ok := tt.Find("取消")
+	if !ok || cancel.W == 0 {
+		t.Fatal("取消按钮未出现")
+	}
+	tt.ClickAt(cancel.X+cancel.W/2, cancel.Y+cancel.H/2)
+	tt.Frame()
+	if a.calibDev != "" {
+		t.Fatal("取消后校准状态未清除")
+	}
+	if got := a.st.Prefs().USBCalibration["usb3:2.4.2.3"]; got != "usb-a-back-1" {
+		t.Fatalf("取消不应改动校准记录: %q", got)
 	}
 }
 

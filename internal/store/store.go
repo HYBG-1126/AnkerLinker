@@ -32,6 +32,10 @@ type Prefs struct {
 	PortTimers map[string]bool `json:"portTimers,omitempty"`
 	// Displays is keyed by device ID.
 	Displays map[string]Display `json:"displays,omitempty"`
+	// USBCalibration maps a dock's internal hub port path, e.g.
+	// "usb2:1.4.2.2", to the USB port row the user calibrated it as; an
+	// empty value hides the built-in mapping for that path.
+	USBCalibration map[string]string `json:"usbCalibration,omitempty"`
 
 	// Legacy single-device fields, migrated on Open.
 	RememberedID   string            `json:"rememberedId,omitempty"`
@@ -135,6 +139,7 @@ func (s *Store) Prefs() Prefs {
 	p.Devices = append([]Device(nil), p.Devices...)
 	p.PortTimers = copyMap(p.PortTimers)
 	p.Displays = copyMap(p.Displays)
+	p.USBCalibration = copyMap(p.USBCalibration)
 	return p
 }
 

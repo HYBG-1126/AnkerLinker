@@ -311,11 +311,11 @@ func (a *App) a83b5PortRows(c *ui.Context, dk dock.Info) {
 
 	a.dockSectionDivider(c, "USB")
 	// 每个设备挂在内部 hub 的哪个口是系统报告的硬件事实；校准表把
-	// hub 口对到机身丝印，没校准过的留在未归属组。
+	// hub 口对到机身丝印，没校准过的留在未归属组，由用户在设备行上校准。
 	byPort := map[string][]dock.USBDevice{}
 	var loose []dock.USBDevice
 	for _, u := range dk.USB {
-		if row, has := usbPortMap[u.HubPath]; has {
+		if row, has := a.usbRowFor(u.HubPath); has {
 			byPort[row] = append(byPort[row], u)
 		} else {
 			loose = append(loose, u)
@@ -333,7 +333,7 @@ func (a *App) a83b5PortRows(c *ui.Context, dk dock.Info) {
 		}
 		a.dockPortRow(c, id, label, sub, "", st)
 		for _, u := range byPort[id] {
-			a.dockDeviceRow(c, u.Name, "", u.Speed)
+			a.usbDeviceRow(c, u.Name, u.Speed)
 		}
 	}
 	usbRow("usb-a-front", "USB-A（前面板）", "10 Gbps")
@@ -345,9 +345,9 @@ func (a *App) a83b5PortRows(c *ui.Context, dk dock.Info) {
 		a.dockEmptyRow(c, "未接入 USB 外设")
 	}
 	if len(loose) > 0 {
-		a.dockNoteRow(c, "以下设备挂在尚未校准的内部口上，暂无法归到具体端口")
+		a.dockNoteRow(c, "以下设备挂在尚未校准的内部口上，点「校准」选择它实际插入的端口")
 		for _, u := range loose {
-			a.dockDeviceRow(c, u.Name, "", u.Speed)
+			a.usbDeviceRow(c, u.Name, u.Speed)
 		}
 	}
 
@@ -494,10 +494,73 @@ func (a *App) dockPortRow(c *ui.Context, id, label, sub, value string, st portSt
 	}
 }
 
+// usbDeviceRow is one USB device's line with the calibrate affordance: a
+// small button opens the port chooser, where picking a port binds the
+// device's hub path to it in the user's own calibration.
+func (a *App) usbDeviceRow(c *ui.Context, name, speed string) {
+	ui.Row(c).FillWidth().Padding(5, 2).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Size(16, 8)
+		ui.Box(c).Size(8, 8).Radius(4).Background(colAccent)
+		ui.Column(c).Grow(1).Gap(1).Children(func() {
+			ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(colInk).
+				Ellipsis("…").SingleLine()
+		})
+		if speed != "" {
+			ui.Text(c, speed).FontSize(12).TextColor(colSub).SingleLine()
+		}
+		if a.calibDev == "" {
+			b := ui.ButtonBase(c).Radius(9).Padding(3, 8)
+			if b.Hovered() {
+				b.Background(colSoft)
+			}
+			b.Children(func() {
+				ui.Text(c, "校准").FontSize(11).TextColor(colSub).SingleLine()
+			})
+			if b.Clicked() {
+				a.calibDev = name
+				a.notify()
+			}
+		}
+	})
+	if a.calibDev != name {
+		return
+	}
+	// 口位选择：点哪个口，就把设备的 hub 路径记到哪个口。
+	ui.Row(c).FillWidth().Padding(5, 2, 5, 34).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "插在哪个口？").FontSize(11).TextColor(colSub).SingleLine()
+		for _, ch := range []struct{ id, label string }{
+			{"usb-a-front", "前A"}, {"usb-c-front-1", "前C1"}, {"usb-c-front-2", "前C2"},
+			{"usb-a-back-1", "后1"}, {"usb-a-back-2", "后2"},
+		} {
+			b := ui.ButtonBase(c).Radius(9).Padding(4, 8).Border(1, colLine)
+			if b.Hovered() {
+				b.Background(colSoft)
+			}
+			b.Children(func() {
+				ui.Text(c, ch.label).FontSize(11).TextColor(colDeep).SingleLine()
+			})
+			if b.Clicked() {
+				a.applyCalib(name, ch.id)
+				a.notify()
+			}
+		}
+		cancel := ui.ButtonBase(c).Radius(9).Padding(4, 8)
+		if cancel.Hovered() {
+			cancel.Background(colSoft)
+		}
+		cancel.Children(func() {
+			ui.Text(c, "取消").FontSize(11).TextColor(colSub).SingleLine()
+		})
+		if cancel.Clicked() {
+			a.calibDev = ""
+			a.notify()
+		}
+	})
+}
+
 // dockDeviceRow is an indented row for something detected behind the
 // ports, not a port itself.
-func (a *App) dockDeviceRow(c *ui.Context, label, sub, value string) {
-	ui.Row(c).FillWidth().Padding(5, 2).Gap(10).AlignItems(ui.Center).Children(func() {
+func (a *App) dockDeviceRow(c *ui.Context, label, sub, value string) {	ui.Row(c).FillWidth().Padding(5, 2).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Size(16, 8)
 		dot := colAccent
 		ui.Box(c).Size(8, 8).Radius(4).Background(dot)
