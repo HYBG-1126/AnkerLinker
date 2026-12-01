@@ -4,6 +4,7 @@ import "github.com/egoist/mygo/ui"
 
 // view builds the window's frame from the app's state.
 func (a *App) view(c *ui.Context) {
+	a.buildWin = a.win
 	c.SetTheme(theme())
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.hide() })
 

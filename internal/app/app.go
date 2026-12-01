@@ -4,7 +4,9 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -83,6 +85,9 @@ type App struct {
 	port int
 	// stack holds the pages back returns through.
 	stack []pageID
+	// buildWin is the window whose view is being built right now; the
+	// stage builders read it to reach that window's 3D web view.
+	buildWin *mygo.Window
 
 	addOpen       bool
 	modeOpen      bool
@@ -105,8 +110,27 @@ type App struct {
 	imgCables [anker.PortCount]*ui.Bitmap
 	logo      *ui.SVG
 
+	// wvPanel and wvMain are each window's 3D stage, one web view per
+	// window showing either model depending on the page in front. The
+	// model and spot strings remember what the page already shows so the
+	// view only pushes changes; a nil web view (tests, creation failure)
+	// falls back to the 2D artwork.
+	wvPanel      *mygo.WebView
+	wvMain       *mygo.WebView
+	wvPanelModel string
+	wvMainModel  string
+	wvPanelSpot  string
+	wvMainSpot   string
+	// stageMu guards the four stage strings above: written on the main
+	// thread while building, read by the /sync handler on its own goroutine.
+	stageMu sync.Mutex
+
 	version string
 }
+
+// viewerURL is the embedded model-viewer page every stage web view loads;
+// the model itself is picked per page through syncStage.
+const viewerURL = "anker3d://app/viewer/viewer.html"
 
 // New builds the app around a charger controller, a dock reader and the
 // preferences store.
@@ -140,9 +164,43 @@ func (a *App) Run() {
 		a.dev.Start()
 		a.docks.Start()
 		time.AfterFunc(400*time.Millisecond, a.showMain)
+		if os.Getenv("ANKER_3D_DEBUG") != "" {
+			time.AfterFunc(2*time.Second, a.debugSelectDock)
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		panic(err)
+	}
+}
+
+// debugSelectDock selects the first dock once the dock list is in, driving
+// the packaged app to the dock page for the 3D stage checks. refresh()
+// fills selID with a charger by itself, so this overrides it.
+func (a *App) debugSelectDock() {
+	if a.mainWin == nil {
+		return
+	}
+	for i := 0; i < 10; i++ {
+		a.mainWin.Update(func() {
+			if len(a.dockSnap) > 0 {
+				a.selID = a.dockSnap[0].UID
+				a.page = pageDock
+				a.refresh()
+			}
+		})
+		time.Sleep(time.Second)
+	}
+	// Then drive the panel to the charger page so both windows show their
+	// stages with different models at once.
+	if a.win != nil {
+		a.win.Update(func() {
+			if len(a.snap.Devices) > 0 {
+				a.selID = a.snap.Devices[0].ID
+				a.page = pageDevice
+				a.stack = nil
+			}
+			a.win.Show()
+		})
 	}
 }
 
@@ -216,6 +274,29 @@ func (a *App) createWindow() {
 			a.win.Hide()
 		}
 	})
+	a.createStage(a.win, &a.wvPanel)
+}
+
+// createStage gives one window its 3D stage web view; the page loads the
+// empty viewer shell and picks up a model when a stage first shows it.
+// A failure leaves the web view nil and the stages on the 2D artwork.
+func (a *App) createStage(w *mygo.Window, dst **mygo.WebView) {
+	opts := mygo.WebViewOptions{
+		URL:               viewerURL,
+		Transparent:       true,
+		ScrollToContainer: true,
+	}
+	if os.Getenv("ANKER_3D_DEBUG") != "" {
+		opts.Page = mygo.PageOptions{DevTools: mygo.DevToolsEnabled}
+	}
+	wv, err := w.NewWebView(opts)
+	if err != nil {
+		return
+	}
+	*dst = wv
+	if os.Getenv("ANKER_3D_DEBUG") != "" {
+		wv.Page().OpenDevTools()
+	}
 }
 
 func (a *App) show() {

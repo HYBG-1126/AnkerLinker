@@ -94,15 +94,23 @@ func (a *App) stageCard(c *ui.Context, ds anker.DeviceSnapshot) {
 			},
 		})
 	card.Children(func() {
-		if a.showDevice() {
-			a.stageArt(c, ds)
+		if !a.showDevice() {
+			a.stageOffline(c, ds)
 			return
 		}
-		a.stageOffline(c, ds)
+		if a.hasStage() {
+			ui.WebView(c, a.stageViewCurrent()).Fill()
+		} else {
+			a.stageArt2D(c, ds)
+		}
+		a.stageOverlays(c, ds)
+		a.syncStage("a2687")
 	})
 }
 
-func (a *App) stageArt(c *ui.Context, ds anker.DeviceSnapshot) {
+// stageArt2D is the fallback stage without a 3D web view: the product
+// image with a cable drawn over every plugged port.
+func (a *App) stageArt2D(c *ui.Context, ds anker.DeviceSnapshot) {
 	stageH := float32(300)
 	stage := ui.Box(c).Width(stageH*504/729).Height(stageH).
 		Attach(ui.AnchorCenter, ui.AnchorCenter)
@@ -116,7 +124,11 @@ func (a *App) stageArt(c *ui.Context, ds anker.DeviceSnapshot) {
 			}
 		}
 	})
+}
 
+// stageOverlays paints the live port chips, the settings button and the
+// model label over whichever stage artwork is showing.
+func (a *App) stageOverlays(c *ui.Context, ds anker.DeviceSnapshot) {
 	ui.Column(c).Gap(6).Attach(ui.AnchorLeft, ui.AnchorLeft).Left(16).Bottom(38).Children(func() {
 		for _, p := range ds.Ports {
 			label := "未接入"

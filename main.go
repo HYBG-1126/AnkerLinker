@@ -3,6 +3,10 @@
 package main
 
 import (
+	"embed"
+	"fmt"
+	"io/fs"
+	"net/http"
 	"path/filepath"
 
 	"github.com/egoist/mygo"
@@ -13,6 +17,12 @@ import (
 	"ankerlinker/internal/store"
 	"ankerlinker/modules/ble"
 )
+
+// viewerFS carries the 3D models and the model-viewer page the windows
+// show through the anker3d protocol below; they never ship as loose files.
+//
+//go:embed resources/viewer resources/A83B5.glb resources/A2687.glb
+var viewerFS embed.FS
 
 func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -37,5 +47,41 @@ func main() {
 	}
 	dev := anker.New(central, st, filepath.Join(logDir, "connection.log"))
 	docks := dock.New()
-	app.New(dev, docks, st).Run()
+	a := app.New(dev, docks, st)
+
+	// anker3d://app/… serves the embedded viewer tree; clicking a hotspot
+	// fetches anker3d://app/cmd?sel=<port id>, which routes into the app.
+	// It must be registered before the windows that use it are created.
+	sub, err := fs.Sub(viewerFS, "resources")
+	if err != nil {
+		panic(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/cmd", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		a.PickPort(r.URL.Query().Get("sel"))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	// The viewer page polls /sync for the model and spot its window shows,
+	// catching up after a load that raced the push evals.
+	mux.HandleFunc("/sync", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		model, spot := a.StageState(mygo.CallerPage(r.Context()))
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"model":%q,"spot":%q}`, model, spot)
+	})
+	// The viewer's ES module script and the GLB fetch are CORS-mode loads,
+	// and WebKit gives pages of custom schemes a null origin, so every
+	// response must carry an allow-all origin header or they are refused.
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		mygo.FileServer(sub).ServeHTTP(w, r)
+	}))
+	mygo.Protocol.Handle("anker3d", mux)
+
+	a.Run()
 }

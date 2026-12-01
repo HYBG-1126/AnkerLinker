@@ -24,10 +24,12 @@ func (a *App) createMainWindow() {
 		BackgroundColor: "#f2f6fa",
 		Content:         ui.View(a.desktopView),
 	})
+	a.createStage(a.mainWin, &a.wvMain)
 }
 
 // desktopView builds the main window's frame.
 func (a *App) desktopView(c *ui.Context) {
+	a.buildWin = a.mainWin
 	c.SetTheme(theme())
 	ui.Row(c).Fill().Background(colBG).Children(func() {
 		a.sidebar(c)

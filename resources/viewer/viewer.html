@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    /* 与原生舞台卡片同款浅色渐变；透明窗口（面板）里的 WebView
+       合不成透明背景，由页面自己画最稳。 */
+    background: linear-gradient(180deg, #ffffff 0%, #eef5f9 55%, #e5edf3 100%);
+  }
+  model-viewer {
+    width: 100%;
+    height: 100%;
+    --progress-bar-height: 0px;
+  }
+  /* 每个接口一枚圆点；背面/遮挡时 model-viewer 通过 data-visibility-attribute
+     摘掉 data-on，点自动隐藏。选中的点展开一枚标签。 */
+  .spot {
+    position: relative;
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border-radius: 8px;
+    background: #ff6a00;
+    border: 2px solid #fff;
+    box-sizing: border-box;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .spot[data-on] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .spot .tag {
+    display: none;
+    position: absolute;
+    left: 18px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 3px 9px;
+    border-radius: 12px;
+    background: #ff6a00;
+    color: #fff;
+    font: 500 11px/1.2 -apple-system, "PingFang SC", sans-serif;
+    white-space: nowrap;
+  }
+  .spot.sel .tag {
+    display: block;
+  }
+  #err {
+    display: none;
+    position: fixed;
+    left: 8px;
+    top: 8px;
+    max-width: 90%;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(180, 30, 30, 0.85);
+    color: #fff;
+    font: 500 11px/1.4 -apple-system, "PingFang SC", sans-serif;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  #err[data-show] {
+    display: block;
+  }
+</style>
+</head>
+<body>
+<div id="err"></div>
+<model-viewer id="mv" camera-controls touch-action="pan-y" shadow-intensity="0.5" shadow-softness="0.8" exposure="1.05"></model-viewer>
+<script>
+const errBox = document.getElementById('err');
+function showErr(msg) {
+  errBox.textContent = String(msg).slice(0, 300);
+  errBox.setAttribute('data-show', '');
+}
+window.addEventListener('error', (e) => showErr(e.message || 'script error'));
+window.addEventListener('unhandledrejection', (e) => showErr(e.reason));
+</script>
+<script type="module" src="./model-viewer.min.js"></script>
+<script type="module">
+const mv = document.getElementById('mv');
+mv.addEventListener('error', (e) => {
+  const d = e.detail || {};
+  showErr('模型加载失败: ' + (d.sourceError || d.type || e.type));
+});
+mv.addEventListener('load', () => errBox.removeAttribute('data-show'));
+
+let spots = [];
+let current = '';
+let ready = false;
+let pending = null;
+let wantSpot = '';
+
+async function loadModel(name) {
+  if (current === name) {
+    return;
+  }
+  current = name;
+  let cfg = { orbit: '45deg 75deg auto', spots: [] };
+  try {
+    cfg = await (await fetch('./spots.' + name + '.json')).json();
+  } catch (e) { /* 没有热点配置就只展示模型 */ }
+  spots = cfg.spots || [];
+  for (const el of Array.from(mv.querySelectorAll('.spot'))) {
+    el.remove();
+  }
+  for (const s of spots) {
+    const b = document.createElement('button');
+    b.className = 'spot';
+    // model-viewer 只把 slot 以 hotspot 开头的子元素当作热点跟踪。
+    b.slot = 'hotspot-' + s.id;
+    b.dataset.id = s.id;
+    b.dataset.position = s.x + ' ' + s.y + ' ' + s.z;
+    if (s.nx != null) {
+      b.dataset.normal = s.nx + ' ' + s.ny + ' ' + s.nz;
+    }
+    b.dataset.visibilityAttribute = 'on';
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = s.label;
+    b.appendChild(tag);
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fetch('/cmd?sel=' + encodeURIComponent(s.id)).catch(() => {});
+    });
+    mv.appendChild(b);
+  }
+  // embed.FS 按大小写精确匹配：GLB 文件名是大写（A2687.glb、A83B5.glb）。
+  mv.setAttribute('src', '/' + name.toUpperCase() + '.glb');
+  mv.cameraOrbit = cfg.orbit;
+  mv.jumpCameraToGoal();
+  await new Promise((res) => mv.addEventListener('load', res, { once: true }));
+  ready = true;
+  if (pending != null) {
+    const p = pending;
+    pending = null;
+    apply(p, false);
+  } else {
+    // 热点在模型载入时重建，重放当前选中让标签立即出现。
+    apply(wantSpot, false);
+  }
+}
+
+function apply(id, rotate) {
+  for (const el of mv.querySelectorAll('.spot')) {
+    el.classList.toggle('sel', el.dataset.id === id);
+  }
+  if (!id || !rotate) {
+    return;
+  }
+  const s = spots.find((x) => x.id === id);
+  if (s == null || s.theta == null) {
+    return;
+  }
+  const parts = String(mv.getCameraOrbit()).split(/\s+/);
+  const phi = parts.length > 1 ? parts[1] : '75deg';
+  const goal = s.theta + 'deg ' + phi;
+  if (mv.cameraOrbit !== goal) {
+    mv.cameraOrbit = goal;
+  }
+}
+
+window.__v3d = {
+  model(name) {
+    loadModel(String(name || ''));
+  },
+  pick(id) {
+    const v = id == null ? '' : String(id);
+    wantSpot = v;
+    if (!ready) {
+      pending = v;
+      return;
+    }
+    apply(v, true);
+  },
+};
+
+// 首帧的 push Eval 可能赶在页面模块脚本就绪之前（__v3d 还不存在，表达式
+// 静默为假），轮询 /sync 兜底，页面重载后也能自己追上当前状态。
+async function pullSync() {
+  try {
+    const r = await fetch('/sync');
+    if (!r.ok) {
+      return;
+    }
+    const s = await r.json();
+    if (s.model && s.model !== current) {
+      loadModel(String(s.model));
+    }
+    const spot = s.spot || '';
+    if (spot !== wantSpot) {
+      wantSpot = spot;
+      if (ready) {
+        apply(spot, true);
+      } else {
+        pending = spot;
+      }
+    }
+  } catch (e) { /* 协议未就绪时下一轮再试 */ }
+}
+pullSync();
+setInterval(pullSync, 800);
+
+const bootModel = new URLSearchParams(location.search).get('model');
+if (bootModel) {
+  window.__v3d.model(bootModel);
+}
+</script>
+</body>
+</html>

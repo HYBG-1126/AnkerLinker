@@ -15,14 +15,14 @@ import (
 type fakeCentral struct {
 	events chan ble.Event
 
-	mu         sync.Mutex
-	scans      []string
-	connects   []string
+	mu          sync.Mutex
+	scans       []string
+	connects    []string
 	disconnects []string
-	stopScans  int
-	notifies   int
-	writes     [][]byte
-	shutdown   bool
+	stopScans   int
+	notifies    int
+	writes      [][]byte
+	shutdown    bool
 }
 
 func newFakeCentral() *fakeCentral {

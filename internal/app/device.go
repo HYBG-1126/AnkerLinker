@@ -100,55 +100,13 @@ func (a *App) hero(c *ui.Context) {
 		})
 	hero.Children(func() {
 		if a.showDevice() {
-			stageH := float32(372)
-			stage := ui.Box(c).Width(stageH*504/729).Height(stageH).
-				Attach(ui.AnchorTop, ui.AnchorTop).Top(14)
-			stage.Children(func() {
-				if a.imgDevice != nil {
-					ui.Image(c, a.imgDevice).Fill().Fit(ui.Contain)
-				}
-				for i := range a.imgCables {
-					if a.imgCables[i] != nil && ds.Ports[i].Plugged {
-						ui.Image(c, a.imgCables[i]).Fill().Fit(ui.Contain)
-					}
-				}
-			})
-
-			output := "无输出"
-			if ids := pluggedIDs(ds); len(ids) > 0 {
-				output = "输出中 " + strings.Join(ids, " ")
+			if a.hasStage() {
+				ui.WebView(c, a.stageViewCurrent()).Fill()
+			} else {
+				a.heroArt2D(c, ds)
 			}
-			chip := ui.Row(c).Height(30).Padding(0, 12).Gap(4).AlignItems(ui.Center).
-				Radius(15).Background(colWhiteGlass).Border(1, colLine).
-				Attach(ui.AnchorBottomLeft, ui.AnchorBottomLeft).Left(14).Bottom(14)
-			chip.Children(func() {
-				a.icon(c, "output", 14, colDeep)
-				ui.Text(c, output).FontSize(12).TextColor(colInkSoft)
-			})
-
-			fab := ui.ButtonBase(c).Size(44, 44).Radius(14).Background(colSoft).
-				Attach(ui.AnchorBottomRight, ui.AnchorBottomRight).Right(14).Bottom(14)
-			if fab.Pressed() {
-				fab.Opacity(0.6)
-			}
-			fab.Children(func() {
-				a.icon(c, "bluetooth", 22, colDeep)
-			})
-			if fab.Clicked() {
-				switch {
-				case ds.Reconnecting && !ds.SessionReady:
-					c.Toast("正在自动重连充电器…")
-				case ds.Linked:
-					if ds.SessionReady {
-						c.Toast("蓝牙已连接")
-					} else {
-						c.Toast(textOr(ds.StatusText))
-					}
-				default:
-					a.dev.ConnectDevice(ds.ID)
-					c.Toast("正在连接充电器…")
-				}
-			}
+			a.heroOverlays(c, ds)
+			a.syncStage("a2687")
 			return
 		}
 
@@ -165,6 +123,64 @@ func (a *App) hero(c *ui.Context) {
 			ui.Text(c, ds.StatusText).FillWidth().FontSize(12).TextColor(colSub).TextAlign(ui.Center).Wrap()
 		})
 	})
+}
+
+// heroArt2D is the fallback hero without a 3D web view: the product image
+// with a cable drawn over every plugged port.
+func (a *App) heroArt2D(c *ui.Context, ds anker.DeviceSnapshot) {
+	stageH := float32(372)
+	stage := ui.Box(c).Width(stageH*504/729).Height(stageH).
+		Attach(ui.AnchorTop, ui.AnchorTop).Top(14)
+	stage.Children(func() {
+		if a.imgDevice != nil {
+			ui.Image(c, a.imgDevice).Fill().Fit(ui.Contain)
+		}
+		for i := range a.imgCables {
+			if a.imgCables[i] != nil && ds.Ports[i].Plugged {
+				ui.Image(c, a.imgCables[i]).Fill().Fit(ui.Contain)
+			}
+		}
+	})
+}
+
+// heroOverlays paints the output chip and the bluetooth button over
+// whichever hero artwork is showing.
+func (a *App) heroOverlays(c *ui.Context, ds anker.DeviceSnapshot) {
+	output := "无输出"
+	if ids := pluggedIDs(ds); len(ids) > 0 {
+		output = "输出中 " + strings.Join(ids, " ")
+	}
+	chip := ui.Row(c).Height(30).Padding(0, 12).Gap(4).AlignItems(ui.Center).
+		Radius(15).Background(colWhiteGlass).Border(1, colLine).
+		Attach(ui.AnchorBottomLeft, ui.AnchorBottomLeft).Left(14).Bottom(14)
+	chip.Children(func() {
+		a.icon(c, "output", 14, colDeep)
+		ui.Text(c, output).FontSize(12).TextColor(colInkSoft)
+	})
+
+	fab := ui.ButtonBase(c).Size(44, 44).Radius(14).Background(colSoft).
+		Attach(ui.AnchorBottomRight, ui.AnchorBottomRight).Right(14).Bottom(14)
+	if fab.Pressed() {
+		fab.Opacity(0.6)
+	}
+	fab.Children(func() {
+		a.icon(c, "bluetooth", 22, colDeep)
+	})
+	if fab.Clicked() {
+		switch {
+		case ds.Reconnecting && !ds.SessionReady:
+			c.Toast("正在自动重连充电器…")
+		case ds.Linked:
+			if ds.SessionReady {
+				c.Toast("蓝牙已连接")
+			} else {
+				c.Toast(textOr(ds.StatusText))
+			}
+		default:
+			a.dev.ConnectDevice(ds.ID)
+			c.Toast("正在连接充电器…")
+		}
+	}
 }
 
 func optText(o anker.OptString) string {

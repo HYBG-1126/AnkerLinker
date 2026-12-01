@@ -171,10 +171,10 @@ type Controller struct {
 // st and a log file at logPath (empty disables the file).
 func New(central Central, st *store.Store, logPath string) *Controller {
 	c := &Controller{
-		central:   central,
-		store:     st,
-		state:     "starting",
-		devices:   make(map[string]*linkDevice),
+		central:      central,
+		store:        st,
+		state:        "starting",
+		devices:      make(map[string]*linkDevice),
 		centralState: ble.StateUnknown,
 	}
 	if logPath != "" {

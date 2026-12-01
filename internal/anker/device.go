@@ -22,7 +22,7 @@ type linkDevice struct {
 	session *Session
 	decoder FrameStreamDecoder
 
-	autoConnect  bool
+	autoConnect   bool
 	everConnected bool
 
 	state      linkState
@@ -31,12 +31,12 @@ type linkDevice struct {
 	reconnecting bool
 	missCount    int
 
-	linkUp         bool
-	writeReady     bool
+	linkUp          bool
+	writeReady      bool
 	writeNoResponse bool
-	sessionStarted bool
-	awaitingAck    bool
-	pending        [][]byte
+	sessionStarted  bool
+	awaitingAck     bool
+	pending         [][]byte
 
 	ports        [PortCount]PortTelemetry
 	totalPower   *float64

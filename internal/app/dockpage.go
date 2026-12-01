@@ -83,10 +83,9 @@ func (a *App) dockGone(c *ui.Context) {
 	})
 }
 
-// dockStageCard shows the official port diagram (front, back and side)
-// with the mode and upstream link over it. The diagram box keeps the
-// artwork's proportions, so it is exactly the picture's drawn rect and a
-// picked port's marker lands on the port itself.
+// dockStageCard shows the dock as an interactive 3D model with the mode
+// and upstream link over it; without a stage web view it falls back to
+// the official port diagram with the picked port's marker.
 func (a *App) dockStageCard(c *ui.Context, dk dock.Info, height float32) {
 	card := ui.Box(c).FillWidth().Height(height).Radius(20).Clip().
 		Border(1, colCardBorder).
@@ -99,7 +98,9 @@ func (a *App) dockStageCard(c *ui.Context, dk dock.Info, height float32) {
 			},
 		})
 	card.Children(func() {
-		if a.imgDock != nil {
+		if a.hasStage() {
+			ui.WebView(c, a.stageViewCurrent()).Fill()
+		} else if a.imgDock != nil {
 			ui.Box(c).FillWidth().MaxWidth(height*dockDiagramAspect).AspectRatio(dockDiagramAspect).
 				Attach(ui.AnchorCenter, ui.AnchorCenter).Children(func() {
 				ui.Image(c, a.imgDock).Fill().Fit(ui.Contain)
@@ -125,6 +126,7 @@ func (a *App) dockStageCard(c *ui.Context, dk dock.Info, height float32) {
 		}
 		ui.Text(c, label).FontSize(11).TextColor(colSub).
 			Attach(ui.AnchorTopRight, ui.AnchorTopRight).Right(16).Top(14)
+		a.syncStage("a83b5")
 	})
 }
 
@@ -440,11 +442,8 @@ func (a *App) dockPortRow(c *ui.Context, id, label, sub, value string, st portSt
 	}
 	row.Children(func() { body() })
 	if row.Clicked() {
-		if a.selPort == id {
-			a.selPort = ""
-		} else {
-			a.selPort = id
-		}
+		a.setSelPort(id)
+		a.notify()
 	}
 }
 
