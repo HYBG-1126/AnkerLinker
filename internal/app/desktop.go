@@ -13,7 +13,7 @@ import (
 // createMainWindow builds the desktop window: a sidebar of the attached
 // devices beside the selected device's pages.
 func (a *App) createMainWindow() {
-	a.mainWin = mygo.NewWindow(mygo.WindowOptions{
+	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:           "AnkerLinker",
 		Width:           1080,
 		Height:          700,
@@ -24,7 +24,14 @@ func (a *App) createMainWindow() {
 		BackgroundColor: "#f2f6fa",
 		Content:         ui.View(a.desktopView),
 	})
-	a.createStage(a.mainWin, &a.wvMain)
+	a.mainWin = win
+	win.OnClosed(func() {
+		if a.mainWin == win {
+			a.mainWin = nil
+			a.wvMain = nil
+		}
+	})
+	a.createStage(win, &a.wvMain)
 }
 
 // desktopView builds the main window's frame.

@@ -136,8 +136,8 @@ async function loadModel(name) {
     });
     mv.appendChild(b);
   }
-  // embed.FS 按大小写精确匹配：GLB 文件名是大写（A2687.glb、A83B5.glb）。
-  mv.setAttribute('src', '/' + name.toUpperCase() + '.glb');
+  // embed.FS 按大小写精确匹配：模型位于 3D 目录，文件名是大写。
+  mv.setAttribute('src', '/3D/' + name.toUpperCase() + '.glb');
   mv.cameraOrbit = cfg.orbit;
   mv.jumpCameraToGoal();
   await new Promise((res) => mv.addEventListener('load', res, { once: true }));

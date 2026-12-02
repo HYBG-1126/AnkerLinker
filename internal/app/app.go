@@ -291,6 +291,7 @@ func (a *App) createWindow() {
 // empty viewer shell and picks up a model when a stage first shows it.
 // A failure leaves the web view nil and the stages on the 2D artwork.
 func (a *App) createStage(w *mygo.Window, dst **mygo.WebView) {
+	*dst = nil
 	opts := mygo.WebViewOptions{
 		URL:               viewerURL,
 		Transparent:       true,
@@ -322,9 +323,16 @@ func (a *App) show() {
 }
 
 func (a *App) showMain() {
+	if a.mainWin == nil || a.mainWin.IsDestroyed() {
+		a.createMainWindow()
+	}
 	if a.mainWin == nil {
 		return
 	}
+	if a.mainWin.IsMinimized() {
+		a.mainWin.Restore()
+	}
+	mygo.App.Show()
 	a.mainWin.Show()
 	a.mainWin.Focus()
 }

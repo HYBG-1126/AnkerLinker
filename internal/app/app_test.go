@@ -423,7 +423,7 @@ func TestDockDashboard(t *testing.T) {
 	for _, want := range []string{
 		"接口使用情况", "雷电接口",
 		"Thunderbolt 5 上行口", "连接电脑 · Test Mac",
-		"Thunderbolt 5 下行口 1", "Thunderbolt 5 下行口 2",
+		"Thunderbolt 5 下行  1", "Thunderbolt 5 下行  2",
 		"正在使用", "40 Gb/s", "网线未连接",
 		"USB-A（前面板）", "USB-C（前面板 1）", "USB-C（前面板 2）",
 		"USB-A（后面板 1）", "USB-A（后面板 2）", "合计 45 W",
@@ -456,8 +456,8 @@ func TestDockDashboard(t *testing.T) {
 
 	// 单一活动视频通道与单一外接显示器可一一对应，显示器必须落在
 	// DP 19 对应的下行口 1 行下，而不是继续留在独立视频区。
-	down1, down1OK := tt.Find("Thunderbolt 5 下行口 1")
-	down2, down2OK := tt.Find("Thunderbolt 5 下行口 2")
+	down1, down1OK := tt.Find("Thunderbolt 5 下行  1")
+	down2, down2OK := tt.Find("Thunderbolt 5 下行  2")
 	display, displayOK := tt.Find("连接显示器 · M140F2 · 1920 × 1200 · 60 Hz")
 	if !down1OK || !down2OK || !displayOK || display.Y <= down1.Y || display.Y >= down2.Y {
 		t.Fatalf("M140F2 应列在下行口 1 行内: 下行1 %v 显示器 %v 下行2 %v", down1, display, down2)

@@ -21,7 +21,7 @@ import (
 // viewerFS carries the 3D models and the model-viewer page the windows
 // show through the anker3d protocol below; they never ship as loose files.
 //
-//go:embed resources/viewer resources/A83B5.glb resources/A2687.glb
+//go:embed resources/viewer resources/3D
 var viewerFS embed.FS
 
 func main() {

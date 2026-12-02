@@ -203,8 +203,8 @@ type portSpot struct {
 
 // portSpots maps a port row's id to its place on the diagram.
 var portSpots = map[string]portSpot{"tb-up": {0.539, 0.631, "上行口"},
-	"tb-down-1":     {0.624, 0.635, "下行口 1"},
-	"tb-down-2":     {0.706, 0.637, "下行口 2"},
+	"tb-down-1":     {0.624, 0.635, "下行  1"},
+	"tb-down-2":     {0.706, 0.637, "下行  2"},
 	"usb-a-front":   {0.443, 0.350, "USB-A 前"},
 	"usb-c-front-1": {0.303, 0.342, "USB-C 前 1"},
 	"usb-c-front-2": {0.368, 0.346, "USB-C 前 2"},
