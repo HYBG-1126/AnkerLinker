@@ -62,3 +62,10 @@ xattr -dr com.apple.quarantine /Applications/AnkerLinker.app
 ## 技术栈
 
 Go 1.27 · MyGo v0.10 · Swift CoreBluetooth
+
+## 许可证
+
+本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。
+
+- 允许个人学习、研究、测试及其他非商业用途。
+- 商业使用需事先获得项目作者的书面授权。
