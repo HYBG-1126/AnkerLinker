@@ -122,6 +122,21 @@ func tlvMap(payload []byte) map[byte][]byte {
 	return fields
 }
 
+// describeTLVShape exposes only field IDs, payload sizes and value tags for
+// diagnostics. Payload contents can include serial numbers or user data.
+func describeTLVShape(payload []byte) string {
+	fields := ParseTLV(payload, tlvOffset(payload))
+	parts := make([]string, 0, len(fields))
+	for _, field := range fields {
+		tag := "--"
+		if len(field.Value) > 0 {
+			tag = fmt.Sprintf("%02X", field.Value[0])
+		}
+		parts = append(parts, fmt.Sprintf("%02X(len=%d,tag=%s)", field.Type, len(field.Value), tag))
+	}
+	return strings.Join(parts, " ")
+}
+
 // BuildFrame wraps payload in the FF 09 length checksum envelope.
 func BuildFrame(payload []byte) []byte {
 	total := 4 + len(payload) + 1
@@ -252,6 +267,11 @@ type RealtimeUpdate struct {
 	TotalPower      *float64
 	ChargingMode    *int
 	FixedAllocation *int
+	// ProductCode is reported by the charger's 0x0200/0x0405 identity
+	// snapshot (TLV 0xA4). It is intentionally kept separate from the
+	// 0x0029 serial field; the official protocol uses the same TLV type for
+	// different commands.
+	ProductCode *string
 }
 
 // HasPortPatch reports whether any port changes.
@@ -266,7 +286,7 @@ func (u RealtimeUpdate) HasPortPatch() bool {
 
 // Empty reports whether the update carries nothing worth showing.
 func (u RealtimeUpdate) Empty() bool {
-	return !u.HasPortPatch() && u.TotalPower == nil && u.ChargingMode == nil && u.FixedAllocation == nil
+	return !u.HasPortPatch() && u.TotalPower == nil && u.ChargingMode == nil && u.FixedAllocation == nil && u.ProductCode == nil
 }
 
 // Apply carries the patch into port.
@@ -335,6 +355,21 @@ func readScalar(fields map[byte][]byte, typ byte) (float64, bool) {
 	return float64(*tv.number), true
 }
 
+// readTextField decodes the legacy A2687 text representation. Text fields are
+// normally tagged with 0x00, but a few firmware versions omit that wrapper.
+func readTextField(raw []byte) string {
+	if len(raw) > 0 && raw[0] == 0x00 {
+		raw = raw[1:]
+	}
+	text := strings.Trim(string(raw), "\x00 \t\r\n")
+	for _, r := range text {
+		if r < 0x20 || r > 0x7e {
+			return ""
+		}
+	}
+	return text
+}
+
 func cableCapability(code string) *string {
 	var name string
 	switch code {
@@ -395,6 +430,11 @@ func applyCable(patch *PortPatch, fields map[byte][]byte, typ byte) {
 func ParseRealtime(payload []byte, command uint16) RealtimeUpdate {
 	fields := tlvMap(payload)
 	var update RealtimeUpdate
+	if command == CmdStatus || command == 0x0405 {
+		if code := readTextField(fields[0xa4]); code != "" {
+			update.ProductCode = &code
+		}
+	}
 
 	if command == CmdFixedAllocation {
 		if fixed, ok := readScalar(fields, 0xa2); ok && (fixed == 0 || fixed == 1) {
@@ -514,6 +554,7 @@ type DeviceIdentity struct {
 	Serial      string
 	Firmware    string
 	MAC         string
+	ProductCode string
 }
 
 var (

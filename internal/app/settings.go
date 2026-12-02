@@ -85,6 +85,9 @@ func (a *App) settingsPage(c *ui.Context) {
 						},
 					})
 					a.listRow(c, listRowOpts{label: "蓝牙 MAC", value: textOr(ds.MAC), mono: true, divider: true})
+					if ds.ProductCode != "" {
+						a.listRow(c, listRowOpts{label: "硬件产品代码", value: ds.ProductCode, mono: true, divider: true})
+					}
 					label := "重新连接"
 					if ds.Linked {
 						label = "断开连接"

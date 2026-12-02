@@ -1,0 +1,405 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2080" height="1480" viewBox="0 0 2080 1480">
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#1A2B4A" flood-opacity="0.08"/>
+    </filter>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F4F8FD"/>
+      <stop offset="1" stop-color="#EDF2F9"/>
+    </linearGradient>
+    <linearGradient id="host" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14223D"/>
+      <stop offset="1" stop-color="#243858"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#EAF3FF"/>
+      <stop offset="1" stop-color="#F4F8FF"/>
+    </linearGradient>
+    <style>
+      text { font-family: "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif; }
+      .title { font-size: 38px; font-weight: 750; fill: #14213A; letter-spacing: -0.5px; }
+      .subtitle { font-size: 16px; fill: #66758A; }
+      .section { font-size: 12px; font-weight: 700; fill: #66758A; letter-spacing: 1.6px; }
+      .card { fill: #FFFFFF; stroke: #DCE5F0; stroke-width: 1.2; }
+      .inner { fill: #FBFDFF; stroke: #D9E3F0; stroke-width: 1.2; }
+      .port-title { font-size: 17px; font-weight: 650; fill: #17243B; }
+      .port-path { font-family: "SFMono-Regular", Menlo, monospace; font-size: 10.5px; fill: #738197; }
+      .device { font-size: 13px; font-weight: 600; fill: #26364F; }
+      .device-active { fill: #087E6B; }
+      .device-muted { fill: #98A2B3; font-weight: 500; }
+      .device-warn { fill: #B26A00; font-weight: 600; }
+      .state { font-size: 10.5px; fill: #7C8899; }
+      .node-title { font-size: 18px; font-weight: 700; fill: #1C2A42; }
+      .node-sub { font-size: 11.5px; fill: #718096; }
+      .mono { font-family: "SFMono-Regular", Menlo, monospace; }
+      .tiny { font-size: 10.5px; fill: #7B8798; }
+      .note { font-size: 12px; fill: #5F6F84; }
+      .pill-text { font-size: 10.5px; font-weight: 600; }
+      .rail-video { stroke: #7C3AED; stroke-width: 2.2; fill: none; opacity: .85; }
+      .rail-usb { stroke: #059669; stroke-width: 2.2; fill: none; opacity: .82; }
+      .rail-storage { stroke: #DB2777; stroke-width: 2.2; fill: none; opacity: .78; }
+      .link-up { stroke: #2563EB; stroke-width: 3; fill: none; }
+      .link-audio { stroke: #D97706; stroke-width: 2; fill: none; stroke-dasharray: 5 5; }
+      .divider { stroke: #E6EDF6; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <rect width="2080" height="1480" fill="url(#bg)"/>
+  <circle cx="1970" cy="38" r="240" fill="#DDEBFF" opacity=".34"/>
+  <circle cx="120" cy="1380" r="300" fill="#E3F8F4" opacity=".32"/>
+
+  <!-- Header -->
+  <text x="64" y="80" class="title">A83B5 硬件拓扑</text>
+  <text x="64" y="112" class="subtitle">Anker Prime Docking Station · 14 个物理接口 · 内部路由与当前实测连接</text>
+  <rect x="1510" y="48" width="506" height="48" rx="24" fill="#FFFFFF" stroke="#DCE5F0"/>
+  <circle cx="1536" cy="72" r="5" fill="#12B76A"/>
+  <text x="1552" y="77" font-size="13" font-weight="600" fill="#34445C">USB4 · 40 Gb/s · 固件 62.1 · 扩展坞供电 140 W</text>
+  <rect x="1748" y="101" width="268" height="24" rx="12" fill="#EAF2FF"/>
+  <text x="1882" y="117" text-anchor="middle" class="pill-text" fill="#2563EB">当前实测 · 2026-12-02</text>
+
+  <!-- Host -->
+  <text x="64" y="172" class="section">HOST / 主机</text>
+  <g filter="url(#shadow)">
+    <rect x="64" y="196" width="380" height="246" rx="24" fill="url(#host)"/>
+  </g>
+  <circle cx="112" cy="244" r="22" fill="#FFFFFF" opacity=".12"/>
+  <rect x="100" y="236" width="24" height="16" rx="2" fill="none" stroke="#FFFFFF" stroke-width="1.8"/>
+  <path d="M96 257h32" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="148" y="240" font-size="11" font-weight="700" fill="#AFC4E0" letter-spacing="1.2">连接电脑</text>
+  <text x="148" y="270" font-size="26" font-weight="700" fill="#FFFFFF">MacBook Pro</text>
+  <text x="148" y="296" font-size="17" font-weight="500" fill="#D6E4F6">Apple M3 Max</text>
+  <line x1="92" y1="322" x2="416" y2="322" stroke="#FFFFFF" stroke-opacity=".14"/>
+  <text x="96" y="350" font-size="11.5" fill="#AFC4E0">上行链路</text>
+  <text x="416" y="350" text-anchor="end" font-size="13" font-weight="600" fill="#FFFFFF">Thunderbolt 5 / USB4 · 40 Gb/s</text>
+  <text x="96" y="378" font-size="11.5" fill="#AFC4E0">扩展坞供电</text>
+  <text x="416" y="378" text-anchor="end" font-size="13" font-weight="600" fill="#FFFFFF">140 W</text>
+  <text x="96" y="406" font-size="11.5" fill="#AFC4E0">当前模式</text>
+  <text x="416" y="406" text-anchor="end" font-size="13" font-weight="600" fill="#FFFFFF">USB4 · 未充电</text>
+  <rect x="304" y="222" width="112" height="28" rx="14" fill="#FFFFFF" opacity=".12"/>
+  <text x="360" y="241" text-anchor="middle" font-size="11" font-weight="600" fill="#FFFFFF">Thunderbolt 5</text>
+
+  <!-- Reading rules -->
+  <rect x="64" y="470" width="380" height="286" rx="22" class="card"/>
+  <text x="88" y="505" font-size="16" font-weight="700" fill="#1C2A42">读数规则</text>
+  <circle cx="98" cy="536" r="10" fill="#EEF4FF"/>
+  <text x="98" y="540" text-anchor="middle" font-size="10" font-weight="700" fill="#2563EB">1</text>
+  <text x="118" y="540" class="note">DP 19 / 11 / 12 是固件逻辑通道，</text>
+  <text x="118" y="558" class="note">不是机身上的物理丝印编号。</text>
+  <circle cx="98" cy="588" r="10" fill="#ECFDF5"/>
+  <text x="98" y="592" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">2</text>
+  <text x="118" y="592" class="note">USB 路径号与 USB2 / USB3 总线无关，</text>
+  <text x="118" y="610" class="note">两棵树使用同一套 Hub 拓扑。</text>
+  <circle cx="98" cy="640" r="10" fill="#FDF2F8"/>
+  <text x="98" y="644" text-anchor="middle" font-size="10" font-weight="700" fill="#DB2777">3</text>
+  <text x="118" y="644" class="note">读卡器 LUN 0 = SD，LUN 1 = microSD。</text>
+  <text x="118" y="662" class="note">两个卡槽可同时独立识别。</text>
+  <circle cx="98" cy="692" r="10" fill="#FEF3C7"/>
+  <text x="98" y="696" text-anchor="middle" font-size="10" font-weight="700" fill="#B45309">4</text>
+  <text x="118" y="696" class="note">后置 DP 与 HDMI 共用 DP 12 输出通道，</text>
+  <text x="118" y="714" class="note">系统无法判断当前选中的物理连接器。</text>
+  <text x="88" y="744" class="tiny">固件上报 3 个雷电下行 receptacle，但物理口只有 2 个。</text>
+
+  <!-- Legend -->
+  <rect x="64" y="782" width="380" height="164" rx="22" class="card"/>
+  <text x="88" y="817" font-size="16" font-weight="700" fill="#1C2A42">图例</text>
+  <circle cx="94" cy="844" r="5" fill="#12B76A"/>
+  <text x="110" y="848" class="note">当前已连接</text>
+  <circle cx="234" cy="844" r="5" fill="#C5CEDA"/>
+  <text x="250" y="848" class="note">空槽 / 未检测到设备</text>
+  <line x1="88" y1="875" x2="126" y2="875" class="rail-video"/>
+  <text x="138" y="879" class="note">视频链路</text>
+  <line x1="234" y1="875" x2="272" y2="875" class="rail-usb"/>
+  <text x="284" y="879" class="note">USB 链路</text>
+  <line x1="88" y1="906" x2="126" y2="906" class="rail-storage"/>
+  <text x="138" y="910" class="note">存储 / 网络</text>
+  <line x1="234" y1="906" x2="272" y2="906" class="link-audio"/>
+  <text x="284" y="910" class="note">复用 / 状态不可读</text>
+
+  <!-- Identity -->
+  <rect x="64" y="972" width="380" height="376" rx="22" class="card"/>
+  <text x="88" y="1007" font-size="16" font-weight="700" fill="#1C2A42">扩展坞身份</text>
+  <line x1="88" y1="1024" x2="420" y2="1024" class="divider"/>
+  <text x="88" y="1053" class="tiny">设备</text>
+  <text x="420" y="1053" text-anchor="end" font-size="12.5" font-weight="600" fill="#27364E">A83B5 · Prime Docking Station</text>
+  <text x="88" y="1081" class="tiny">Device ID</text>
+  <text x="420" y="1081" text-anchor="end" class="mono" font-size="12" fill="#27364E">0x83B5</text>
+  <text x="88" y="1109" class="tiny">Vendor ID</text>
+  <text x="420" y="1109" text-anchor="end" class="mono" font-size="12" fill="#27364E">0x291A · Anker</text>
+  <text x="88" y="1137" class="tiny">Switch UID</text>
+  <text x="420" y="1137" text-anchor="end" class="mono" font-size="11" fill="#27364E">0x8087B48AA21C3400</text>
+  <text x="88" y="1165" class="tiny">Firmware</text>
+  <text x="420" y="1165" text-anchor="end" font-size="12" fill="#27364E">62.1 · 微固件 1.9.0</text>
+  <text x="88" y="1193" class="tiny">Upstream</text>
+  <text x="420" y="1193" text-anchor="end" font-size="12" fill="#27364E">USB4 · 40 Gb/s</text>
+  <text x="88" y="1221" class="tiny">Power Delivery</text>
+  <text x="420" y="1221" text-anchor="end" font-size="12" fill="#27364E">140 W · 为本机供电</text>
+  <line x1="88" y1="1245" x2="420" y2="1245" class="divider"/>
+  <text x="88" y="1273" class="tiny">当前视频活动通道</text>
+  <text x="420" y="1273" text-anchor="end" font-size="12" font-weight="600" fill="#7C3AED">DP 19 → 雷电下行口 1</text>
+  <text x="88" y="1301" class="tiny">当前外接显示器</text>
+  <text x="420" y="1301" text-anchor="end" font-size="12" font-weight="600" fill="#27364E">M140F2 · 1920 × 1200 · 60 Hz</text>
+  <text x="88" y="1329" class="tiny">USB 上层速率</text>
+  <text x="420" y="1329" text-anchor="end" font-size="12" fill="#27364E">10 Gb/s Hub</text>
+  <text x="88" y="1355" class="tiny">注：设备名与状态随插拔实时更新。</text>
+
+  <!-- Connections from internals to physical ports -->
+  <!-- host into the dock -->
+  <path d="M444 300 C480 300 500 280 540 280" class="link-up"/>
+  <!-- upstream -->
+  <path d="M1280 274 C1335 274 1340 237 1398 237" class="link-up"/>
+  <!-- video rail -->
+  <path d="M1280 466 H1320" class="rail-video"/>
+  <path d="M1320 319 V1032" class="rail-video"/>
+  <path d="M1320 319 H1398" class="rail-video"/>
+  <path d="M1320 401 H1398" class="rail-video"/>
+  <path d="M1320 960 H1398" class="rail-video"/>
+  <path d="M1320 1032 H1398" class="rail-video"/>
+  <!-- usb rail -->
+  <path d="M1280 786 H1340" class="rail-usb"/>
+  <path d="M1340 315 V846" class="rail-usb"/>
+  <path d="M1340 315 H1398" class="rail-usb"/>
+  <path d="M1340 405 H1398" class="rail-usb"/>
+  <path d="M1340 518 H1398" class="rail-usb"/>
+  <path d="M1340 590 H1398" class="rail-usb"/>
+  <path d="M1340 662 H1398" class="rail-usb"/>
+  <path d="M1340 776 H1398" class="rail-usb"/>
+  <path d="M1340 846 H1398" class="rail-usb"/>
+  <!-- storage rail -->
+  <path d="M1280 1000 H1360" class="rail-storage"/>
+  <path d="M1360 1000 V1396" class="rail-storage"/>
+  <path d="M1360 1252 H1398" class="rail-storage"/>
+  <path d="M1360 1324 H1398" class="rail-storage"/>
+  <path d="M1360 1396 H1398" class="rail-storage"/>
+  <!-- audio -->
+  <path d="M1280 1186 C1335 1186 1340 1142 1398 1142" class="link-audio"/>
+
+  <!-- Internal topology -->
+  <text x="500" y="172" class="section">DOCK INTERNAL / 内部路由</text>
+  <rect x="500" y="196" width="820" height="1152" rx="28" fill="#F8FBFF" stroke="#D6E2F0" stroke-width="1.3" stroke-dasharray="5 5"/>
+
+  <!-- Core -->
+  <g filter="url(#shadow)">
+    <rect x="540" y="222" width="740" height="104" rx="20" fill="url(#core)" stroke="#BCD7F7"/>
+  </g>
+  <text x="564" y="254" class="node-title">Thunderbolt 5 / USB4 交换核心</text>
+  <text x="564" y="277" class="node-sub">Device ID 0x83B5 · 固件 62.1 · 上行 40 Gb/s</text>
+  <rect x="1102" y="242" width="152" height="30" rx="15" fill="#2563EB"/>
+  <text x="1178" y="262" text-anchor="middle" font-size="11.5" font-weight="700" fill="#FFFFFF">USB4 · 40 Gb/s</text>
+  <rect x="1102" y="280" width="152" height="24" rx="12" fill="#E3F7F2"/>
+  <text x="1178" y="296" text-anchor="middle" font-size="10.5" font-weight="600" fill="#087E6B">PD 140 W 输出</text>
+  <path d="M910 326 V356" stroke="#A9B8CC" stroke-width="2"/>
+  <path d="M910 576 V606" stroke="#A9B8CC" stroke-width="2"/>
+
+  <!-- DP routing -->
+  <rect x="540" y="356" width="740" height="220" rx="20" fill="#FCFAFF" stroke="#E4D8FA"/>
+  <text x="564" y="388" font-size="16" font-weight="700" fill="#4C1D95">视频路由 / DP 适配通道</text>
+  <text x="1256" y="388" text-anchor="end" font-size="10.5" fill="#8B7AA8">macOS 只上报活动隧道</text>
+  <rect x="564" y="408" width="94" height="34" rx="10" fill="#F3E8FF"/>
+  <text x="611" y="430" text-anchor="middle" class="mono" font-size="12" font-weight="700" fill="#6D28D9">DP 19</text>
+  <path d="M658 425 H728" stroke="#7C3AED" stroke-width="2"/>
+  <text x="744" y="430" font-size="12.5" font-weight="600" fill="#3B2D55">Thunderbolt 5 下行口 1</text>
+  <rect x="564" y="452" width="94" height="34" rx="10" fill="#F3E8FF"/>
+  <text x="611" y="474" text-anchor="middle" class="mono" font-size="12" font-weight="700" fill="#6D28D9">DP 11</text>
+  <path d="M658 469 H728" stroke="#7C3AED" stroke-width="2"/>
+  <text x="744" y="474" font-size="12.5" font-weight="600" fill="#3B2D55">Thunderbolt 5 下行口 2</text>
+  <rect x="564" y="496" width="94" height="34" rx="10" fill="#FEF3C7"/>
+  <text x="611" y="518" text-anchor="middle" class="mono" font-size="12" font-weight="700" fill="#B45309">DP 12</text>
+  <path d="M658 513 H728" stroke="#D97706" stroke-width="2"/>
+  <text x="744" y="518" font-size="12.5" font-weight="600" fill="#7C4508">后置 DP / HDMI 复用器</text>
+  <text x="564" y="556" class="tiny">后置两个连接器二选一；系统不会把显示器回指到具体物理口。</text>
+
+  <!-- USB routing -->
+  <rect x="540" y="606" width="740" height="510" rx="20" fill="#F8FFFC" stroke="#CFEDE4"/>
+  <text x="564" y="638" font-size="16" font-weight="700" fill="#065F46">USB 3.x Hub 树 · 10 Gb/s</text>
+  <text x="1256" y="638" text-anchor="end" font-size="10.5" fill="#6E9A8E">USB2 / USB3 双树镜像</text>
+  <rect x="564" y="654" width="692" height="48" rx="12" fill="#E8F8F2" stroke="#BEE8D9"/>
+  <text x="584" y="684" font-size="13" font-weight="700" fill="#065F46">Intel USB3 HUB</text>
+  <text x="1236" y="684" text-anchor="end" class="mono" font-size="11" fill="#398A73">root 2</text>
+  <path d="M739 702 V736" stroke="#83CDB8" stroke-width="1.8"/>
+  <path d="M1088 702 V736" stroke="#83CDB8" stroke-width="1.8"/>
+
+  <rect x="584" y="736" width="310" height="70" rx="14" fill="#FFFFFF" stroke="#CFEDE4"/>
+  <text x="604" y="764" font-size="13.5" font-weight="700" fill="#065F46">VIA Hub 4</text>
+  <text x="604" y="785" class="node-sub">前面板组 · 10 Gb/s</text>
+  <rect x="920" y="736" width="336" height="70" rx="14" fill="#FFFFFF" stroke="#CFEDE4"/>
+  <text x="940" y="764" font-size="13.5" font-weight="700" fill="#065F46">VIA Hub 4.2</text>
+  <text x="940" y="785" class="node-sub">后面板组 · 10 Gb/s</text>
+
+  <path d="M635 806 V824" stroke="#83CDB8" stroke-width="1.6"/>
+  <path d="M737 806 V824" stroke="#83CDB8" stroke-width="1.6"/>
+  <path d="M839 806 V824" stroke="#83CDB8" stroke-width="1.6"/>
+  <rect x="588" y="824" width="94" height="46" rx="10" fill="#F2FBF7" stroke="#D4EFE6"/>
+  <text x="635" y="843" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#087E6B">4.1</text>
+  <text x="635" y="859" text-anchor="middle" class="tiny">USB-C 前 1</text>
+  <rect x="690" y="824" width="94" height="46" rx="10" fill="#F2FBF7" stroke="#D4EFE6"/>
+  <text x="737" y="843" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#087E6B">4.3</text>
+  <text x="737" y="859" text-anchor="middle" class="tiny">USB-A 前</text>
+  <rect x="792" y="824" width="94" height="46" rx="10" fill="#F2FBF7" stroke="#D4EFE6"/>
+  <text x="839" y="843" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#087E6B">4.4</text>
+  <text x="839" y="859" text-anchor="middle" class="tiny">USB-C 前 2</text>
+
+  <path d="M959 806 V824" stroke="#83CDB8" stroke-width="1.6"/>
+  <path d="M1045 806 V824" stroke="#83CDB8" stroke-width="1.6"/>
+  <path d="M1131 806 V824" stroke="#83CDB8" stroke-width="1.6"/>
+  <path d="M1217 806 V824" stroke="#83CDB8" stroke-width="1.6"/>
+  <rect x="920" y="824" width="78" height="46" rx="10" fill="#F2FBF7" stroke="#D4EFE6"/>
+  <text x="959" y="843" text-anchor="middle" class="mono" font-size="9" font-weight="700" fill="#087E6B">4.2.1</text>
+  <text x="959" y="859" text-anchor="middle" class="tiny">后 A1</text>
+  <rect x="1006" y="824" width="78" height="46" rx="10" fill="#F2FBF7" stroke="#D4EFE6"/>
+  <text x="1045" y="843" text-anchor="middle" class="mono" font-size="9" font-weight="700" fill="#087E6B">4.2.2</text>
+  <text x="1045" y="859" text-anchor="middle" class="tiny">后 A2</text>
+  <rect x="1092" y="824" width="78" height="46" rx="10" fill="#FDF2F8" stroke="#F5C9DF"/>
+  <text x="1131" y="843" text-anchor="middle" class="mono" font-size="9" font-weight="700" fill="#BE185D">4.2.3</text>
+  <text x="1131" y="859" text-anchor="middle" class="tiny">读卡器</text>
+  <rect x="1178" y="824" width="78" height="46" rx="10" fill="#FDF2F8" stroke="#F5C9DF"/>
+  <text x="1217" y="843" text-anchor="middle" class="mono" font-size="9" font-weight="700" fill="#BE185D">4.2.4</text>
+  <text x="1217" y="859" text-anchor="middle" class="tiny">2.5G LAN</text>
+
+  <path d="M1131 870 V888 H744 V910" stroke="#E89ABD" stroke-width="1.8" fill="none"/>
+  <path d="M1217 870 V888 H1103 V910" stroke="#E89ABD" stroke-width="1.8" fill="none"/>
+  <rect x="584" y="910" width="320" height="122" rx="14" fill="#FFF8FB" stroke="#F4C9DD"/>
+  <text x="604" y="938" font-size="13.5" font-weight="700" fill="#9D174D">USB Card Reader</text>
+  <text x="884" y="938" text-anchor="end" class="mono" font-size="10.5" fill="#C05D89">4.2.3</text>
+  <rect x="604" y="952" width="70" height="26" rx="8" fill="#FFFFFF" stroke="#F5C9DF"/>
+  <text x="639" y="970" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#BE185D">LUN 0</text>
+  <text x="688" y="970" class="tiny">SD 卡槽</text>
+  <rect x="604" y="988" width="70" height="26" rx="8" fill="#FFFFFF" stroke="#F5C9DF"/>
+  <text x="639" y="1006" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#BE185D">LUN 1</text>
+  <text x="688" y="1006" class="tiny">microSD · 当前 249 GB</text>
+
+  <rect x="950" y="910" width="306" height="122" rx="14" fill="#FFF8FB" stroke="#F4C9DD"/>
+  <text x="970" y="938" font-size="13.5" font-weight="700" fill="#9D174D">Realtek RTL8156</text>
+  <text x="1236" y="938" text-anchor="end" class="mono" font-size="10.5" fill="#C05D89">4.2.4</text>
+  <text x="970" y="965" class="node-sub">USB 2.5GbE 控制器</text>
+  <line x1="970" y1="980" x2="1236" y2="980" class="divider"/>
+  <text x="970" y="1005" class="tiny">物理网口</text>
+  <text x="1236" y="1005" text-anchor="end" font-size="11.5" font-weight="600" fill="#8A6071">网线未连接</text>
+
+  <rect x="584" y="1052" width="672" height="40" rx="10" fill="#F6FAF8" stroke="#DCEBE5"/>
+  <text x="604" y="1077" class="tiny">雷电下行口的 USB fallback：下行口 1 = root 2，下行口 2 = root 3</text>
+
+  <!-- Audio -->
+  <rect x="540" y="1146" width="740" height="80" rx="18" fill="#FFFBF2" stroke="#F3DEB1"/>
+  <text x="564" y="1178" font-size="15" font-weight="700" fill="#92400E">3.5 mm 复合音频</text>
+  <text x="564" y="1200" class="node-sub">耳机 / 麦克风二合一 · 模拟链路，系统不报告设备占用或识别信息</text>
+  <rect x="1156" y="1164" width="96" height="28" rx="14" fill="#FEF3C7"/>
+  <text x="1204" y="1183" text-anchor="middle" font-size="10.5" font-weight="600" fill="#B45309">状态不可读</text>
+
+  <!-- Physical ports -->
+  <text x="1400" y="172" class="section">PHYSICAL PORTS / 物理接口</text>
+
+  <!-- Thunderbolt -->
+  <text x="1400" y="196" font-size="11" font-weight="700" fill="#8A97AA" letter-spacing="1.2">雷电 / 上行</text>
+
+  <rect x="1400" y="202" width="616" height="70" rx="14" class="card"/>
+  <circle cx="1424" cy="237" r="5" fill="#2563EB"/>
+  <text x="1448" y="228" class="port-title">Thunderbolt 5 上行口</text>
+  <text x="1448" y="249" class="port-path">USB4 · 40 Gb/s · PD 140 W</text>
+  <text x="1992" y="227" text-anchor="end" class="device device-active">MacBook Pro · Apple M3 Max</text>
+  <text x="1992" y="249" text-anchor="end" class="state">连接电脑 · 正在使用</text>
+
+  <rect x="1400" y="284" width="616" height="70" rx="14" class="card"/>
+  <circle cx="1424" cy="319" r="5" fill="#12B76A"/>
+  <text x="1448" y="310" class="port-title">Thunderbolt 5 下行口 1</text>
+  <text x="1448" y="331" class="port-path">DP 19 · USB root 2</text>
+  <text x="1992" y="309" text-anchor="end" class="device device-active">M140F2</text>
+  <text x="1992" y="331" text-anchor="end" class="state">显示器 · 1920 × 1200 · 60 Hz</text>
+
+  <rect x="1400" y="366" width="616" height="70" rx="14" class="card"/>
+  <circle cx="1424" cy="401" r="5" fill="#12B76A"/>
+  <text x="1448" y="392" class="port-title">Thunderbolt 5 下行口 2</text>
+  <text x="1448" y="413" class="port-path">DP 11 · USB root 3</text>
+  <text x="1992" y="391" text-anchor="end" class="device device-active">PKB110 · OPPO</text>
+  <text x="1992" y="413" text-anchor="end" class="state">USB 2.0 · 480 Mb/s</text>
+
+  <!-- USB -->
+  <text x="1400" y="470" font-size="11" font-weight="700" fill="#8A97AA" letter-spacing="1.2">USB · 前面板</text>
+
+  <rect x="1400" y="488" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="518" r="5" fill="#C5CEDA"/>
+  <text x="1448" y="512" class="port-title">USB-A（前面板）</text>
+  <text x="1448" y="533" class="port-path">4.3 · 10 Gb/s</text>
+  <text x="1992" y="511" text-anchor="end" class="device device-muted">未检测到设备</text>
+  <text x="1992" y="533" text-anchor="end" class="state">空槽</text>
+
+  <rect x="1400" y="560" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="590" r="5" fill="#12B76A"/>
+  <text x="1448" y="584" class="port-title">USB-C（前面板 1）</text>
+  <text x="1448" y="605" class="port-path">4.1 · 10 Gb/s · 45 W 共享</text>
+  <text x="1992" y="583" text-anchor="end" class="device device-active">Lexar E300</text>
+  <text x="1992" y="605" text-anchor="end" class="state">USB 3.x · 10 Gb/s</text>
+
+  <rect x="1400" y="632" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="662" r="5" fill="#C5CEDA"/>
+  <text x="1448" y="656" class="port-title">USB-C（前面板 2）</text>
+  <text x="1448" y="677" class="port-path">4.4 · 10 Gb/s · 45 W 共享</text>
+  <text x="1992" y="655" text-anchor="end" class="device device-muted">未检测到设备</text>
+  <text x="1992" y="677" text-anchor="end" class="state">空槽</text>
+
+  <text x="1400" y="728" font-size="11" font-weight="700" fill="#8A97AA" letter-spacing="1.2">USB · 后面板</text>
+
+  <rect x="1400" y="746" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="776" r="5" fill="#12B76A"/>
+  <text x="1448" y="770" class="port-title">USB-A（后面板 1）</text>
+  <text x="1448" y="791" class="port-path">4.2.1 · 10 Gb/s</text>
+  <text x="1992" y="769" text-anchor="end" class="device device-active">G502 HERO · Logitech</text>
+  <text x="1992" y="791" text-anchor="end" class="state">USB 2.0 · 12 Mb/s</text>
+
+  <rect x="1400" y="818" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="848" r="5" fill="#C5CEDA"/>
+  <text x="1448" y="842" class="port-title">USB-A（后面板 2）</text>
+  <text x="1448" y="863" class="port-path">4.2.2 · 10 Gb/s</text>
+  <text x="1992" y="841" text-anchor="end" class="device device-muted">未检测到设备</text>
+  <text x="1992" y="863" text-anchor="end" class="state">空槽</text>
+
+  <!-- Video -->
+  <text x="1400" y="912" font-size="11" font-weight="700" fill="#8A97AA" letter-spacing="1.2">视频</text>
+
+  <rect x="1400" y="930" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="960" r="5" fill="#C5CEDA"/>
+  <text x="1448" y="954" class="port-title">DisplayPort 2.1</text>
+  <text x="1448" y="975" class="port-path">DP 12 · 与 HDMI 二选一</text>
+  <text x="1992" y="953" text-anchor="end" class="device device-muted">未检测到视频设备</text>
+  <text x="1992" y="975" text-anchor="end" class="state">当前未选用</text>
+
+  <rect x="1400" y="1002" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="1032" r="5" fill="#C5CEDA"/>
+  <text x="1448" y="1026" class="port-title">HDMI 2.1</text>
+  <text x="1448" y="1047" class="port-path">DP 12 · 与 DP 二选一</text>
+  <text x="1992" y="1025" text-anchor="end" class="device device-muted">未检测到视频设备</text>
+  <text x="1992" y="1047" text-anchor="end" class="state">当前未选用</text>
+
+  <!-- Audio -->
+  <text x="1400" y="1094" font-size="11" font-weight="700" fill="#8A97AA" letter-spacing="1.2">音频</text>
+  <rect x="1400" y="1112" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="1142" r="5" fill="#E5A23B"/>
+  <text x="1448" y="1136" class="port-title">3.5 mm 复合音频</text>
+  <text x="1448" y="1157" class="port-path">耳机 / 麦克风二合一</text>
+  <text x="1992" y="1135" text-anchor="end" class="device device-warn">状态不可读</text>
+  <text x="1992" y="1157" text-anchor="end" class="state">系统不报告占用</text>
+
+  <!-- Storage / network -->
+  <text x="1400" y="1204" font-size="11" font-weight="700" fill="#8A97AA" letter-spacing="1.2">存储 / 网络</text>
+
+  <rect x="1400" y="1222" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="1252" r="5" fill="#C5CEDA"/>
+  <text x="1448" y="1246" class="port-title">SD 卡槽</text>
+  <text x="1448" y="1267" class="port-path">LUN 0 · 共用读卡器</text>
+  <text x="1992" y="1245" text-anchor="end" class="device device-muted">未检测到存储卡</text>
+  <text x="1992" y="1267" text-anchor="end" class="state">空槽</text>
+
+  <rect x="1400" y="1294" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="1324" r="5" fill="#12B76A"/>
+  <text x="1448" y="1318" class="port-title">microSD（TF）卡槽</text>
+  <text x="1448" y="1339" class="port-path">LUN 1 · 共用读卡器</text>
+  <text x="1992" y="1317" text-anchor="end" class="device device-active">HYBG-TF · 249 GB</text>
+  <text x="1992" y="1339" text-anchor="end" class="state">连接存储卡 · 正在使用</text>
+
+  <rect x="1400" y="1366" width="616" height="60" rx="14" class="card"/>
+  <circle cx="1424" cy="1396" r="5" fill="#C5CEDA"/>
+  <text x="1448" y="1390" class="port-title">2.5GbE 有线网口</text>
+  <text x="1448" y="1411" class="port-path">RJ45 · USB 4.2.4</text>
+  <text x="1992" y="1389" text-anchor="end" class="device device-muted">网线未连接</text>
+  <text x="1992" y="1411" text-anchor="end" class="state">未检测到链路</text>
+</svg>

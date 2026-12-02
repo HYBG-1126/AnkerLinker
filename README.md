@@ -39,8 +39,9 @@ go tool mygo build
 - `ankerlinker-<版本>-arm64.dmg`
 
 构建会编译 Swift 蓝牙模块、进行 ad-hoc 签名，并生成应用和 DMG。
-## 示例
-![img.png](resources/imgs/img.png)
+## 拓扑图
+
+扩展坞物理接口与系统拓扑见 [A83B5 拓扑图](docs/A83B5-topology.svg)。
 
 ## 本地数据
 
@@ -58,10 +59,6 @@ go tool mygo build
 ```bash
 xattr -dr com.apple.quarantine /Applications/AnkerLinker.app
 ```
-
-
-## 联系我：
-![wechat.png](resources/imgs/HowToReachMe/wechat.png)
 
 ## 技术栈
 

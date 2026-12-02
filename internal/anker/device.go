@@ -399,11 +399,17 @@ func (d *linkDevice) onIdentity(id DeviceIdentity) {
 	if id.MAC != "" {
 		d.identity.MAC = id.MAC
 	}
+	if id.ProductCode != "" {
+		d.identity.ProductCode = id.ProductCode
+	}
 	d.loadCustomName()
 	d.c.publish()
 }
 
 func (d *linkDevice) applyTelemetry(update RealtimeUpdate) {
+	if update.ProductCode != nil {
+		d.identity.ProductCode = *update.ProductCode
+	}
 	hasPortPatch := update.HasPortPatch()
 	for i := 0; i < PortCount; i++ {
 		if update.Ports[i] != nil {
@@ -555,6 +561,7 @@ func (d *linkDevice) view(prefs store.Prefs) DeviceSnapshot {
 		Serial:       d.identity.Serial,
 		Firmware:     d.identity.Firmware,
 		MAC:          d.identity.MAC,
+		ProductCode:  d.identity.ProductCode,
 		Model:        d.designModel(),
 		Ports:        d.portViews(prefs),
 		ChargingMode: d.chargingMode,

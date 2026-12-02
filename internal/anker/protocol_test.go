@@ -96,6 +96,20 @@ func TestParseRealtimeStructPorts(t *testing.T) {
 	}
 }
 
+func TestParseRealtimeProductCode(t *testing.T) {
+	payload := BuildTLV([]TLV{
+		{0xa2, []byte{0x00, 'A', 'S', 'H', 'D', 'P', 'P', 'E', '1', 'G', '1', '9', '6', '0', '0', '1', '3', '9'}},
+		{0xa4, []byte{0x00, 'A', '2', '6', '8', '7', '-', 'G', 'O', 'L', 'D'}},
+	})
+	update := ParseRealtime(payload, CmdStatus)
+	if update.ProductCode == nil || *update.ProductCode != "A2687-GOLD" {
+		t.Fatalf("product code = %v, want A2687-GOLD", update.ProductCode)
+	}
+	if update.Empty() {
+		t.Fatal("product-code-only status should still be a meaningful update")
+	}
+}
+
 func TestExtractIdentity(t *testing.T) {
 	payload := BuildTLV([]TLV{
 		{0xa2, []byte("Anker Prime Charger")},

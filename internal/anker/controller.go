@@ -89,6 +89,7 @@ type DeviceSnapshot struct {
 	Serial       string
 	Firmware     string
 	MAC          string
+	ProductCode  string
 	Model        string
 	Ports        [PortCount]PortView
 	TotalPower   OptFloat

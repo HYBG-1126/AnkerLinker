@@ -357,6 +357,14 @@ func (s *Session) HandleNotification(frame []byte) {
 	if s.phase != PhaseReady {
 		return
 	}
+	if firstSeen && (fr.Command == CmdStatus || fr.Command == 0x0300) {
+		s.logf("A2687：%s 字段结构 %s", hex4(fr.Command), describeTLVShape(plain))
+	}
+	if fr.Command == CmdStatus {
+		if value, ok := readScalar(tlvMap(plain), 0xa4); ok {
+			s.logf("A2687：0x0200 A4 状态值 %.0f（0x%02X）", value, byte(value))
+		}
+	}
 
 	switch fr.Command {
 	case 0x0300, CmdRealtime, CmdStatus, CmdFixedAllocation, CmdChargingMode,
@@ -367,6 +375,9 @@ func (s *Session) HandleNotification(frame []byte) {
 	update := ParseRealtime(plain, fr.Command)
 	if update.Empty() {
 		return
+	}
+	if update.ProductCode != nil {
+		s.logf("A2687：硬件产品代码 %s", *update.ProductCode)
 	}
 	if s.telemetryCount == 0 {
 		s.logf("A2687：首次解析出遥测（%s）", hex4(fr.Command))
