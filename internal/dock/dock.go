@@ -26,6 +26,14 @@ type Port struct {
 	Micro    string
 }
 
+// VideoLink is one video adapter behind a dock. Port is the dock
+// firmware's logical DP tunnel port. macOS reports whether that tunnel
+// is active, but does not report which physical connector carries it.
+type VideoLink struct {
+	Port   int
+	Active bool
+}
+
 // Info is one dock the system currently sees.
 type Info struct {
 	UID      string
@@ -39,18 +47,18 @@ type Info struct {
 	Ports    []Port
 	Watts    int
 	Charging bool
-	// USB lists the accessories attached through the dock's hubs,
-	// Displays the external screens in use and Ethernet the dock's
-	// wired network state.
+	// USB lists the accessories attached through the dock's hubs and
+	// Ethernet the dock's wired network state. Displays is the system-wide
+	// list of external screens; macOS does not associate a screen with a
+	// particular dock, video tunnel, or physical connector.
 	USB      []USBDevice
 	Displays []Display
 	Ethernet Ethernet
-	// Video reports a DisplayPort stream currently tunneled through the
-	// dock's Thunderbolt link (a display driven behind it). macOS does
-	// not report which output receptacle carries it — a display on a
-	// downstream port's video alt mode never enumerates as a Thunderbolt
-	// device, so those receptacles keep reading idle.
-	Video bool
+	// VideoLinks lists the dock's DisplayPort or HDMI adapter tunnels.
+	// A display using a receptacle's USB-C DP alt mode does not enumerate
+	// as a Thunderbolt device. The OS reports the active tunnel, not the
+	// physical connector behind it.
+	VideoLinks []VideoLink
 }
 
 // UpstreamSpeed is the link speed towards this Mac, or "" when unknown.
@@ -75,11 +83,17 @@ type Controller struct {
 	cancel   context.CancelFunc
 	started  bool
 	done     chan struct{}
+	ready    chan struct{}
+	readyOne sync.Once
 }
 
 // New builds a dock controller polling every five seconds.
 func New() *Controller {
-	return &Controller{interval: 5 * time.Second, done: make(chan struct{})}
+	return &Controller{
+		interval: 5 * time.Second,
+		done:     make(chan struct{}),
+		ready:    make(chan struct{}),
+	}
 }
 
 // Start begins the polling loop.
@@ -119,6 +133,13 @@ func (c *Controller) Snapshot() []Info {
 	return out
 }
 
+// Ready closes after the first poll has filled the snapshot. App startup
+// waits for it before repainting, so a dock that enumerates while the UI
+// event loop is still starting cannot be missed.
+func (c *Controller) Ready() <-chan struct{} {
+	return c.ready
+}
+
 // HostModel is the Mac this app runs on — the device behind a dock's
 // upstream port, e.g. "MacBook Pro · Apple M4 Max"; "" until the first
 // poll read it.
@@ -143,6 +164,7 @@ func (c *Controller) loop(ctx context.Context) {
 	t := time.NewTicker(c.interval)
 	defer t.Stop()
 	c.poll()
+	c.readyOne.Do(func() { close(c.ready) })
 	for {
 		select {
 		case <-ctx.Done():
@@ -176,14 +198,14 @@ func Read() []Info {
 	watts, charging := readPower()
 	usb, eth := readUSB(len(docks) > 0)
 	displays := readDisplays()
-	video := readVideo()
+	video := readVideo(docks)
 	for i := range docks {
 		docks[i].Watts = watts
 		docks[i].Charging = charging
 		docks[i].USB = usb
 		docks[i].Displays = displays
 		docks[i].Ethernet = eth
-		docks[i].Video = video
+		docks[i].VideoLinks = video[docks[i].UID]
 	}
 	return docks
 }

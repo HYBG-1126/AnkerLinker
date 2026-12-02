@@ -32,7 +32,7 @@ func (a *App) dockPage(c *ui.Context) {
 				if dk.Watts > 0 {
 					a.dockPowerCard(c, dk)
 				}
-				a.footnote(c, "数据来自 macOS 雷电、USB 与显示信息，每 5 秒刷新")
+				a.footnote(c, "数据来自 macOS 雷电、USB 与显示信息，每 5 秒刷新；无法确认的归属不猜测")
 			})
 		})
 	})
@@ -58,7 +58,7 @@ func (a *App) dockDashboard(c *ui.Context) {
 					ui.Box(c).Grow(3).Children(func() { a.dockInfoCard(c, dk) })
 					ui.Box(c).Grow(2).Children(func() { a.dockPowerCard(c, dk) })
 				})
-				a.footnote(c, "数据来自 macOS 雷电、USB 与显示信息，每 5 秒刷新；USB 外设按系统拓扑归属到扩展坞，供参考")
+				a.footnote(c, "数据来自 macOS 雷电、USB 与显示信息，每 5 秒刷新；USB 设备按实时 Hub 拓扑归位，无法确认的物理映射不猜测")
 			})
 		})
 	})
@@ -202,7 +202,7 @@ type portSpot struct {
 }
 
 // portSpots maps a port row's id to its place on the diagram.
-var portSpots = map[string]portSpot{	"tb-up":         {0.539, 0.631, "上行口"},
+var portSpots = map[string]portSpot{"tb-up": {0.539, 0.631, "上行口"},
 	"tb-down-1":     {0.624, 0.635, "下行口 1"},
 	"tb-down-2":     {0.706, 0.637, "下行口 2"},
 	"usb-a-front":   {0.443, 0.350, "USB-A 前"},
@@ -218,17 +218,6 @@ var portSpots = map[string]portSpot{	"tb-up":         {0.539, 0.631, "上行口"
 	"eth":           {0.708, 0.574, "2.5G 网口"},
 }
 
-// usbPortMap ties a USB device's hub port path to the port row it sits
-// behind, one entry per calibrated A83B5 connector: the path was read
-// off ioreg while a device sat in that physical port, so every device
-// seen on it afterwards attributes the same way. Paths missing here
-// keep their device in the loose group below the rows.
-var usbPortMap = map[string]string{
-	"usb2:1.4.3":   "usb-a-front", // G502 鼠标，前面板 USB-A
-	"usb2:1.4.2.2": "usb-a-back-1", // G502 鼠标，后面板 USB-A 1（最近一次插拔实测）
-	"usb2:1.4.2.1": "usb-a-back-2", // 后面板另一个 USB-A（与上同组，按消去法归为 2）
-}
-
 // tbUpstream returns the upstream receptacle the dock firmware reported.
 func tbUpstream(ports []dock.Port) (dock.Port, bool) {
 	for _, p := range ports {
@@ -239,10 +228,9 @@ func tbUpstream(ports []dock.Port) (dock.Port, bool) {
 	return dock.Port{}, false
 }
 
-// tbDownPorts sorts the downstream receptacles by index. The A83B5
-// firmware reports three for its two physical ports, and which receptacle
-// sits behind which receptacle is unknowable, so the rows take the first
-// two in order.
+// tbDownPorts sorts the downstream receptacles the firmware reports. The
+// result is used as an aggregate because the A83B5 reports three internal
+// receptacles for two physical connectors without exposing their mapping.
 func tbDownPorts(ports []dock.Port) []dock.Port {
 	var down []dock.Port
 	for _, p := range ports {
@@ -258,9 +246,11 @@ func tbDownPorts(ports []dock.Port) []dock.Port {
 type portState int
 
 const (
-	portUnknown portState = iota // the system does not report this port
-	portIdle                     // detectably nothing plugged in
-	portInUse                    // something is using it now
+	portUnknown      portState = iota // the system does not report this port
+	portIdle                          // the hardware confirms nothing is attached
+	portNotDetected                   // no enumerable device, but passive use cannot be ruled out
+	portInUse                         // a device is attached and its identity is known
+	portInUseUnknown                  // the port is in use, but the device cannot be identified
 )
 
 // receptacleRow maps one receptacle's firmware report to a row value and
@@ -268,7 +258,7 @@ const (
 func receptacleRow(p dock.Port) (string, portState) {
 	switch p.Status {
 	case "已连接":
-		return p.Speed, portInUse
+		return p.Speed, portInUseUnknown
 	case "空闲":
 		return "", portIdle
 	}
@@ -284,107 +274,44 @@ func (a *App) dockUsageRows(c *ui.Context, dk dock.Info) {
 }
 
 // a83b5PortRows lists all fourteen physical ports of the A83B5 by their
-// professional names. macOS vouches for the Thunderbolt receptacles, the
-// display and the wired link; the USB ports read the dock's internal hub
-// tree, with devices attributed to connectors through usbPortMap. Ports
-// without a calibrated path stay "—" instead of a guess.
+// professional names. Each poll aligns USB devices through the hardware
+// hub path. Video tunnels are reported separately because macOS does not
+// expose which physical connector a DP-alt-mode sink uses.
 func (a *App) a83b5PortRows(c *ui.Context, dk dock.Info) {
-	a.dockSectionLabel(c, "雷电接口")
-	upSub := "连接电脑"
-	if host := a.docks.HostModel(); host != "" {
-		upSub += " · " + host
-	}
-	upValue, upState := "", portUnknown
-	if up, has := tbUpstream(dk.Ports); has {
-		upValue, upState = receptacleRow(up)
-	}
-	a.dockPortRow(c, "tb-up", "Thunderbolt 5 上行口", upSub, upValue, upState)
-
-	down := tbDownPorts(dk.Ports)
-	for i := 0; i < 2; i++ {
-		value, st := "", portUnknown
-		if i < len(down) {
-			value, st = receptacleRow(down[i])
+	ports := a83b5PortViews(dk, a.docks.HostModel())
+	section := ""
+	for _, p := range ports {
+		if p.Section != section {
+			if section == "" {
+				a.dockSectionLabel(c, p.Section)
+			} else {
+				a.dockSectionDivider(c, p.Section)
+			}
+			section = p.Section
 		}
-		a.dockPortRow(c, fmt.Sprintf("tb-down-%d", i+1), fmt.Sprintf("Thunderbolt 5 下行口 %d", i+1), "连接外设", value, st)
+		a.dockHardwarePortRow(c, p)
 	}
 
-	a.dockSectionDivider(c, "USB")
-	// 每个设备挂在内部 hub 的哪个口是系统报告的硬件事实；校准表把
-	// hub 口对到机身丝印，没校准过的留在未归属组，由用户在设备行上校准。
-	byPort := map[string][]dock.USBDevice{}
-	var loose []dock.USBDevice
-	for _, u := range dk.USB {
-		if row, has := a.usbRowFor(u.HubPath); has {
-			byPort[row] = append(byPort[row], u)
-		} else {
-			loose = append(loose, u)
-		}
-	}
-	// 有无法归属的设备时，空端口不能装作空闲——它可能就插在那个口上。
-	vacant := portIdle
-	if len(loose) > 0 {
-		vacant = portUnknown
-	}
-	usbRow := func(id, label, sub string) {
-		st := vacant
-		if len(byPort[id]) > 0 {
-			st = portInUse
-		}
-		a.dockPortRow(c, id, label, sub, "", st)
-		for _, u := range byPort[id] {
-			a.usbDeviceRow(c, u.Name, u.Speed)
-		}
-	}
-	usbRow("usb-a-front", "USB-A（前面板）", "10 Gbps")
-	usbRow("usb-c-front-1", "USB-C（前面板 1）", "10 Gbps · 合计 45 W")
-	usbRow("usb-c-front-2", "USB-C（前面板 2）", "10 Gbps · 合计 45 W")
-	usbRow("usb-a-back-1", "USB-A（后面板 1）", "10 Gbps")
-	usbRow("usb-a-back-2", "USB-A（后面板 2）", "10 Gbps")
-	if len(dk.USB) == 0 {
-		a.dockEmptyRow(c, "未接入 USB 外设")
-	}
-	if len(loose) > 0 {
-		a.dockNoteRow(c, "以下设备挂在尚未校准的内部口上，点「校准」选择它实际插入的端口")
-		for _, u := range loose {
-			a.usbDeviceRow(c, u.Name, u.Speed)
+	activeVideo := activeVideoLinks(dk.VideoLinks)
+	_, hasAssignedDisplay := singleExternalDisplay(activeVideo, dk.Displays)
+	if len(activeVideo) > 0 || len(dk.Displays) > 0 {
+		if !hasAssignedDisplay && len(dk.Displays) > 0 {
+			a.dockSectionDivider(c, "显示设备")
+			a.dockNoteRow(c, "以下显示器无法与扩展坞物理接口一一对应，不做猜测。")
+			for _, d := range dk.Displays {
+				a.dockDeviceRow(c, displayConnectionLine(d), "", "")
+			}
 		}
 	}
 
-	a.dockSectionDivider(c, "视频与音频")
-	// 有显示器时 macOS 不报告它走 DP 还是 HDMI——画面从雷电隧道进出
-	// 扩展坞，不作为 Thunderbolt 设备枚举，具体输出口也无法归到哪一口。
-	video := portIdle
-	if len(dk.Displays) > 0 {
-		video = portUnknown
-	}
-	a.dockPortRow(c, "dp", "DisplayPort 2.1", "与 HDMI 二选一输出", "", video)
-	a.dockPortRow(c, "hdmi", "HDMI 2.1", "与 DP 二选一输出", "", video)
-	a.dockPortRow(c, "audio", "3.5 mm 复合音频", "耳机/麦克风二合一", "", portUnknown)
-	for _, d := range dk.Displays {
-		value := d.Resolution
-		if value == "" {
-			value = "已连接"
+	unassigned := unassignedUSBDevices(dk)
+	if len(unassigned) > 0 {
+		a.dockSectionDivider(c, "未归属设备")
+		a.dockNoteRow(c, "以下 USB 设备没有匹配到 A83B5 固定端口拓扑，不做猜测。")
+		for _, u := range unassigned {
+			a.dockDeviceRow(c, usbConnectionLine(u), "", "")
 		}
-		sub := "外接显示器"
-		if dk.Video {
-			sub = "外接显示器 · 经扩展坞输出"
-		}
-		a.dockDeviceRow(c, d.Name, sub, value)
 	}
-	if dk.Video {
-		a.dockNoteRow(c, "画面经扩展坞的雷电链路隧道输出；macOS 不报告它占用哪个输出口，雷电下行口因此仍显示空闲。")
-	}
-
-	a.dockSectionDivider(c, "存储与网络")
-	a.dockPortRow(c, "sd", "SD 卡槽", "", "", portUnknown)
-	a.dockPortRow(c, "tf", "microSD（TF）卡槽", "", "", portUnknown)
-	link := dk.Ethernet.Link
-	if dk.Ethernet.Name == "" && link == "" {
-		link = "未检测到"
-	}
-	value, st := ethernetRow(link)
-	a.dockPortRow(c, "eth", "2.5GbE 有线网口", "RJ45", value, st)
 }
 
 // genericPortRows keeps the compact summary for the Anker docks we have
@@ -433,7 +360,7 @@ func ethernetRow(link string) (string, portState) {
 	case strings.Contains(link, "已连接"):
 		return strings.TrimPrefix(link, "已连接 · "), portInUse
 	case strings.Contains(link, "未连接"):
-		return "", portIdle
+		return "网线未连接", portNotDetected
 	}
 	return link, portUnknown
 }
@@ -453,6 +380,14 @@ func (a *App) dockSectionDivider(c *ui.Context, label string) {
 // clickable: picking it spots that port on the diagram beside the card,
 // and picking it again clears the spot.
 func (a *App) dockPortRow(c *ui.Context, id, label, sub, value string, st portState) {
+	a.dockPortRowContent(c, id, label, sub, nil, value, st, true)
+}
+
+func (a *App) dockHardwarePortRow(c *ui.Context, p dockPortView) {
+	a.dockPortRowContent(c, p.ID, p.Label, p.Spec, p.Connections, "", p.State, false)
+}
+
+func (a *App) dockPortRowContent(c *ui.Context, id, label, sub string, connections []string, value string, st portState, showValue bool) {
 	body := func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Gap(1).Children(func() {
@@ -461,19 +396,19 @@ func (a *App) dockPortRow(c *ui.Context, id, label, sub, value string, st portSt
 				if sub != "" {
 					ui.Text(c, sub).FontSize(11).TextColor(colSub).Ellipsis("…").SingleLine()
 				}
+				for _, connection := range connections {
+					ui.Text(c, connection).FontSize(11).TextColor(colDeep)
+				}
 			})
-			if value != "" {
+			if showValue && value != "" {
 				ui.Text(c, value).FontSize(12).TextColor(colSub).Ellipsis("…").SingleLine()
 			}
-			switch st {
-			case portInUse:
-				a.chip(c, "正在使用", colAccent, colSurface)
-			case portIdle:
-				a.chip(c, "空闲", colSoft, colSub)
-			default:
-				if value == "" {
-					ui.Text(c, "—").FontSize(12).TextColor(colSub)
+			if label := portStateLabel(st); label != "" {
+				colors := [2]ui.Color{colSoft, colSub}
+				if st == portInUse || st == portInUseUnknown {
+					colors = [2]ui.Color{colAccent, colSurface}
 				}
+				a.chip(c, label, colors[0], colors[1])
 			}
 		})
 	}
@@ -494,73 +429,39 @@ func (a *App) dockPortRow(c *ui.Context, id, label, sub, value string, st portSt
 	}
 }
 
-// usbDeviceRow is one USB device's line with the calibrate affordance: a
-// small button opens the port chooser, where picking a port binds the
-// device's hub path to it in the user's own calibration.
-func (a *App) usbDeviceRow(c *ui.Context, name, speed string) {
-	ui.Row(c).FillWidth().Padding(5, 2).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(16, 8)
-		ui.Box(c).Size(8, 8).Radius(4).Background(colAccent)
-		ui.Column(c).Grow(1).Gap(1).Children(func() {
-			ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(colInk).
-				Ellipsis("…").SingleLine()
-		})
-		if speed != "" {
-			ui.Text(c, speed).FontSize(12).TextColor(colSub).SingleLine()
-		}
-		if a.calibDev == "" {
-			b := ui.ButtonBase(c).Radius(9).Padding(3, 8)
-			if b.Hovered() {
-				b.Background(colSoft)
-			}
-			b.Children(func() {
-				ui.Text(c, "校准").FontSize(11).TextColor(colSub).SingleLine()
-			})
-			if b.Clicked() {
-				a.calibDev = name
-				a.notify()
-			}
-		}
-	})
-	if a.calibDev != name {
-		return
+func portStateLabel(st portState) string {
+	switch st {
+	case portInUse:
+		return "正在使用"
+	case portInUseUnknown:
+		return "已使用 · 未识别"
+	case portIdle:
+		return "空闲"
+	case portNotDetected:
+		return "未检测到设备"
+	default:
+		return "状态不可读"
 	}
-	// 口位选择：点哪个口，就把设备的 hub 路径记到哪个口。
-	ui.Row(c).FillWidth().Padding(5, 2, 5, 34).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "插在哪个口？").FontSize(11).TextColor(colSub).SingleLine()
-		for _, ch := range []struct{ id, label string }{
-			{"usb-a-front", "前A"}, {"usb-c-front-1", "前C1"}, {"usb-c-front-2", "前C2"},
-			{"usb-a-back-1", "后1"}, {"usb-a-back-2", "后2"},
-		} {
-			b := ui.ButtonBase(c).Radius(9).Padding(4, 8).Border(1, colLine)
-			if b.Hovered() {
-				b.Background(colSoft)
-			}
-			b.Children(func() {
-				ui.Text(c, ch.label).FontSize(11).TextColor(colDeep).SingleLine()
-			})
-			if b.Clicked() {
-				a.applyCalib(name, ch.id)
-				a.notify()
-			}
-		}
-		cancel := ui.ButtonBase(c).Radius(9).Padding(4, 8)
-		if cancel.Hovered() {
-			cancel.Background(colSoft)
-		}
-		cancel.Children(func() {
-			ui.Text(c, "取消").FontSize(11).TextColor(colSub).SingleLine()
-		})
-		if cancel.Clicked() {
-			a.calibDev = ""
-			a.notify()
-		}
-	})
+}
+
+func usbDeviceDetail(u dock.USBDevice) string {
+	return u.Vendor
+}
+
+func usbSpeedText(u dock.USBDevice) string {
+	switch {
+	case u.Speed != "" && u.LinkSpeed != "":
+		return u.Speed + " · " + u.LinkSpeed
+	case u.LinkSpeed != "":
+		return u.LinkSpeed
+	}
+	return u.Speed
 }
 
 // dockDeviceRow is an indented row for something detected behind the
 // ports, not a port itself.
-func (a *App) dockDeviceRow(c *ui.Context, label, sub, value string) {	ui.Row(c).FillWidth().Padding(5, 2).Gap(10).AlignItems(ui.Center).Children(func() {
+func (a *App) dockDeviceRow(c *ui.Context, label, sub, value string) {
+	ui.Row(c).FillWidth().Padding(5, 2).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Size(16, 8)
 		dot := colAccent
 		ui.Box(c).Size(8, 8).Radius(4).Background(dot)
@@ -603,6 +504,8 @@ func (a *App) dockInfoCard(c *ui.Context, dk dock.Info) {
 			}
 		})
 		ui.Divider(c)
+		a.infoRow(c, "硬件 UID", textOr(dk.UID))
+		a.infoRow(c, "拓扑路由", textOr(dk.Route))
 		a.infoRow(c, "链路速度", textOr(dk.UpstreamSpeed()))
 		a.infoRow(c, "固件版本", textOr(dk.Firmware))
 		a.infoRow(c, "设备 ID", textOr(dk.DeviceID))

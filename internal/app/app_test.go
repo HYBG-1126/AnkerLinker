@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -69,6 +70,11 @@ func (f *fakeDocks) SetOnChange(fn func()) { f.onChange = fn }
 func (f *fakeDocks) Start()                { f.starts++ }
 func (f *fakeDocks) Stop()                 { f.stops++ }
 func (f *fakeDocks) HostModel() string     { return f.host }
+func (f *fakeDocks) Ready() <-chan struct{} {
+	ready := make(chan struct{})
+	close(ready)
+	return ready
+}
 
 func optString(v string) anker.OptString {
 	return anker.OptString{Set: true, Value: &v}
@@ -132,11 +138,26 @@ func dockSnap() []dock.Info {
 			{Index: 4, Status: "空闲", Speed: "Up to 40 Gb/s", Micro: "1.9.0"},
 		},
 		USB: []dock.USBDevice{
-			{Name: "G502 HERO Gaming Mouse", Speed: "USB 2.0", HubPath: "usb2:1.4.3"},
-			{Name: "USB Storage", Speed: "USB 3.x", HubPath: "usb3:2.4.2.3"},
+			{Name: "G502 HERO Gaming Mouse", Vendor: "Logitech", Serial: "0B74325B3532",
+				Speed: "USB 2.0", LinkSpeed: "12 Mb/s", VID: 0x046d, PID: 0xc08b,
+				HubPath: "usb2:1.4.3"},
+			{Name: "Portable SSD", Vendor: "Samsung", Speed: "USB 3.x", LinkSpeed: "10 Gb/s",
+				VID: 0x04e8, PID: 0x61f5, HubPath: "usb3:2.4.2.1"},
+			{Name: "USB-C Webcam", Vendor: "Logitech", Speed: "USB 3.x", LinkSpeed: "5 Gb/s",
+				VID: 0x046d, PID: 0x0892, HubPath: "usb2:1.4.1"},
+			{Name: "USB Storage", Vendor: "Generic", Speed: "USB 3.x", LinkSpeed: "5 Gb/s",
+				VID: 0x05e3, PID: 0x0764, Media: true, HubPath: "usb3:2.4.2.3"},
 		},
 		Displays: []dock.Display{{Name: "M140F2", Resolution: "1920 × 1200 · 60 Hz"}},
-		Ethernet: dock.Ethernet{Name: "USB 10/100/1G/2.5G LAN", Link: "未连接"},
+		Ethernet: dock.Ethernet{
+			Name: "USB 10/100/1G/2.5G LAN", Vendor: "Realtek",
+			VID: 0x0bda, PID: 0x8153, HardwarePath: "4.5", Link: "未连接",
+		},
+		VideoLinks: []dock.VideoLink{
+			{Port: 11},
+			{Port: 12},
+			{Port: 19, Active: true},
+		},
 	}}
 }
 
@@ -361,8 +382,8 @@ func TestThunderboltReceptacles(t *testing.T) {
 	if len(down) != 2 || down[0].Index != 2 || down[1].Index != 4 {
 		t.Fatalf("下行口排序 = %+v, want 2→4", down)
 	}
-	if v, st := receptacleRow(down[0]); st != portInUse || v != "40 Gb/s" {
-		t.Fatalf("下行口 1 = %q %v, want 正在使用 · 40 Gb/s", v, st)
+	if v, st := receptacleRow(down[0]); st != portInUseUnknown || v != "40 Gb/s" {
+		t.Fatalf("下行口 1 = %q %v, want 已使用未识别 · 40 Gb/s", v, st)
 	}
 	if v, st := receptacleRow(down[1]); st != portIdle || v != "" {
 		t.Fatalf("下行口 2 = %q %v, want 空闲", v, st)
@@ -373,8 +394,8 @@ func TestThunderboltReceptacles(t *testing.T) {
 	if v, st := ethernetRow("已连接 · 2.5 Gb/s"); st != portInUse || v != "2.5 Gb/s" {
 		t.Fatalf("网口已连接 = %q %v, want 正在使用 · 2.5 Gb/s", v, st)
 	}
-	if _, st := ethernetRow("未连接"); st != portIdle {
-		t.Fatalf("网口未连接状态 = %v, want 空闲", st)
+	if v, st := ethernetRow("未连接"); st != portNotDetected || v != "网线未连接" {
+		t.Fatalf("网口未连接 = %q %v, want 网线未连接 · 未检测到设备", v, st)
 	}
 	if v, st := ethernetRow("未检测到"); st != portUnknown || v != "未检测到" {
 		t.Fatalf("网口未检测到 = %q %v, want 原样显示", v, st)
@@ -403,30 +424,43 @@ func TestDockDashboard(t *testing.T) {
 		"接口使用情况", "雷电接口",
 		"Thunderbolt 5 上行口", "连接电脑 · Test Mac",
 		"Thunderbolt 5 下行口 1", "Thunderbolt 5 下行口 2",
-		"正在使用", "40 Gb/s", "空闲",
+		"正在使用", "40 Gb/s", "网线未连接",
 		"USB-A（前面板）", "USB-C（前面板 1）", "USB-C（前面板 2）",
 		"USB-A（后面板 1）", "USB-A（后面板 2）", "合计 45 W",
-		"G502 HERO Gaming Mouse", "USB Storage",
-		"以下设备挂在尚未校准的内部口上",
+		"G502 HERO Gaming Mouse", "Portable SSD", "USB-C Webcam", "存储卡（SD/TF 共用）",
 		"DisplayPort 2.1", "HDMI 2.1", "3.5 mm 复合音频", "M140F2",
+		"连接显示器 · M140F2 · 1920 × 1200 · 60 Hz",
+		"连接设备 · G502 HERO Gaming Mouse · Logitech · USB 2.0 · 12 Mb/s",
 		"SD 卡槽", "microSD（TF）卡槽", "2.5GbE 有线网口",
 	} {
 		if !hasText(tt, want) {
 			t.Fatalf("扩展坞仪表盘缺少 %q", want)
 		}
 	}
+	for _, hidden := range []string{
+		"硬件 ID", "046D:C08B", "SN 0B74325B3532", "DP 19 视频链路",
+		"USB Hub 拓扑", "usb:tb-1",
+	} {
+		if hasText(tt, hidden) {
+			t.Fatalf("接口使用情况不应显示硬件标识 %q", hidden)
+		}
+	}
 
-	// 校准过的设备归位到所在端口行下，未校准的留在组里。
+	// USB 设备按固定 Hub 拓扑自动归位。
 	frontA, _ := tt.Find("USB-A（前面板）")
-	mouse, ok := tt.Find("G502 HERO Gaming Mouse")
+	mouse, ok := tt.Find("连接设备 · G502 HERO Gaming Mouse · Logitech · USB 2.0 · 12 Mb/s")
 	frontC, _ := tt.Find("USB-C（前面板 1）")
 	if !ok || mouse.Y <= frontA.Y || mouse.Y >= frontC.Y {
 		t.Fatalf("鼠标应列在前面板 USB-A 行下: 前 %v 鼠标 %v 后 %v", frontA, mouse, frontC)
 	}
-	note, ok := tt.Find("以下设备挂在尚未校准的内部口上，点「校准」选择它实际插入的端口")
-	storage, storageOk := tt.Find("USB Storage")
-	if !ok || !storageOk || storage.Y <= note.Y {
-		t.Fatalf("未归属设备应列在说明行下: %v %v", note, storage)
+
+	// 单一活动视频通道与单一外接显示器可一一对应，显示器必须落在
+	// DP 19 对应的下行口 1 行下，而不是继续留在独立视频区。
+	down1, down1OK := tt.Find("Thunderbolt 5 下行口 1")
+	down2, down2OK := tt.Find("Thunderbolt 5 下行口 2")
+	display, displayOK := tt.Find("连接显示器 · M140F2 · 1920 × 1200 · 60 Hz")
+	if !down1OK || !down2OK || !displayOK || display.Y <= down1.Y || display.Y >= down2.Y {
+		t.Fatalf("M140F2 应列在下行口 1 行内: 下行1 %v 显示器 %v 下行2 %v", down1, display, down2)
 	}
 
 	// 接口卡片在桌面固定高度内可滚到底部的存储与网络分组。
@@ -482,68 +516,359 @@ func TestDockPortSpot(t *testing.T) {
 	}
 }
 
-func TestUSBCalibration(t *testing.T) {
-	a, _ := newTestApp(t, offlineSnap())
-	a.docks = &fakeDocks{snap: dockSnap()}
-	a.refresh()
-	a.selID = "tb-1"
-	a.page = pageDock
-	tt := ui.NewTester(a.desktopView, 1080, 700)
-	tt.Frame()
-	if a.calibDev != "" {
-		t.Fatal("初始不应处于校准状态")
+func TestA83B5HardwarePortModel(t *testing.T) {
+	dk := dockSnap()[0]
+	views := a83b5PortViews(dk, "Test Mac")
+	if len(views) != 14 {
+		t.Fatalf("端口数 = %d, want 14", len(views))
 	}
 
-	// 未归属设备的行上有校准入口；打开后列出可选口位。选择行在固定
-	// 高度的接口卡片里，先滚到 USB 分组再断言。
-	head, _ := tt.Find("接口使用情况")
-	tt.Scroll(head.X+head.W/2, head.Y+150, 0, 260)
-	tt.Frame()
-	a.calibDev = "USB Storage"
-	tt.Frame()
-	chip, ok := tt.Find("后1")
-	if !ok || chip.W == 0 {
-		t.Fatal("校准口位选择未出现")
+	byID := map[string]dockPortView{}
+	for _, p := range views {
+		if _, exists := byID[p.ID]; exists {
+			t.Fatalf("端口行 ID 重复: %q", p.ID)
+		}
+		if p.HardwareID == "" || p.HardwareSource == "" {
+			t.Fatalf("%s 缺少硬件标识或来源: %+v", p.Label, p)
+		}
+		byID[p.ID] = p
 	}
 
-	// 点「后1」：设备的 hub 路径记到后面板 1，同时释放内置表里指向
-	// 同一口的路径，让一个端口只对应一个 hub 路径。
-	tt.ClickAt(chip.X+chip.W/2, chip.Y+chip.H/2)
-	tt.Frame()
-	if a.calibDev != "" {
-		t.Fatalf("校准完成后选择未关闭: %q", a.calibDev)
+	for id, want := range map[string]string{
+		"tb-up":         "tb:tb-1:upstream",
+		"tb-down-1":     "tb:tb-1:down:1",
+		"tb-down-2":     "tb:tb-1:down:2",
+		"usb-a-front":   "usb:tb-1:4.3",
+		"usb-c-front-1": "usb:tb-1:4.1",
+		"usb-c-front-2": "usb:tb-1:4.4",
+		"usb-a-back-1":  "usb:tb-1:4.2.1",
+		"usb-a-back-2":  "usb:tb-1:4.2.2",
+		"dp":            "dock:tb-1:video-mux",
+		"hdmi":          "dock:tb-1:video-mux",
+		"audio":         "dock:tb-1:audio-combo",
+		"sd":            "usb:tb-1:4.2.3",
+		"tf":            "usb:tb-1:4.2.3",
+		"eth":           "usb:tb-1:4.5",
+	} {
+		if got := byID[id].HardwareID; got != want {
+			t.Fatalf("%s 硬件 ID = %q, want %q", id, got, want)
+		}
 	}
-	calib := a.st.Prefs().USBCalibration
-	if calib["usb3:2.4.2.3"] != "usb-a-back-1" {
-		t.Fatalf("校准记录 = %v, want usb3:2.4.2.3 → usb-a-back-1", calib)
-	}
-	if v, ok := calib["usb2:1.4.2.2"]; !ok || v != "" {
-		t.Fatalf("内置的后面板 1 归属未释放: %q %v", v, ok)
+	if p := byID["tb-up"]; p.Spec != "" || len(p.Connections) != 1 ||
+		p.Connections[0] != "连接电脑 · Test Mac" {
+		t.Fatalf("上行口连接描述 = %q / %+v, want 单行连接电脑", p.Spec, p.Connections)
 	}
 
-	// 设备行随即归位到所选端口行下。
-	row, _ := tt.Find("USB-A（后面板 1）")
-	next, _ := tt.Find("USB-A（后面板 2）")
-	dev, ok := tt.Find("USB Storage")
-	if !ok || dev.Y <= row.Y || dev.Y >= next.Y {
-		t.Fatalf("校准后设备应列在后面板 1 行下: %v %v %v", row, dev, next)
+	if p := byID["tb-down-1"]; p.State != portInUse || p.Value != "M140F2" ||
+		p.HardwareSource != "DP 19 视频通道 · USB 拓扑 2" || len(p.Devices) != 1 {
+		t.Fatalf("下行口 1 = %+v, want DP 19 上的 M140F2", p)
+	}
+	if p := byID["tb-down-2"]; p.State != portNotDetected || p.Value != "" ||
+		p.HardwareSource != "DP 11 视频通道 · USB 拓扑 3" || len(p.Devices) != 0 {
+		t.Fatalf("下行口 2 = %+v, want 未检测到设备的 DP 11", p)
+	}
+	if p := byID["usb-a-front"]; p.State != portInUse || p.Value != "G502 HERO Gaming Mouse" {
+		t.Fatalf("前面板 USB-A = %+v, want 鼠标正在使用", p)
+	}
+	if p := byID["usb-a-back-2"]; p.State != portNotDetected {
+		t.Fatalf("后面板 USB-A 2 = %+v, want 未检测到设备", p)
+	}
+	if byID["dp"].HardwareID != byID["hdmi"].HardwareID || byID["sd"].HardwareID != byID["tf"].HardwareID {
+		t.Fatal("共用硬件通道必须使用相同硬件 ID")
+	}
+	if byID["dp"].State != portNotDetected || byID["hdmi"].State != portNotDetected || byID["sd"].State != portInUseUnknown {
+		t.Fatalf("共享口状态错误: dp=%v sd=%v", byID["dp"].State, byID["sd"].State)
+	}
+	if p := byID["audio"]; p.State != portUnknown {
+		t.Fatalf("音频口 = %+v, want 状态不可读", p)
+	}
+	if p := byID["eth"]; p.State != portNotDetected || p.Value != "网线未连接" ||
+		len(p.Devices) != 1 || p.Devices[0].Name != "板载 2.5GbE 网卡" {
+		t.Fatalf("有线网口 = %+v, want 板载网卡 · 网线未连接", p)
+	}
+}
+
+func TestA83B5CardSlotsFollowSeparateLUNs(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		media    [2]bool
+		sizes    [2]int64
+		activeID string
+		idleID   string
+		label    string
+		capacity string
+	}{
+		{
+			name: "microSD in LUN 1", media: [2]bool{false, true},
+			sizes:    [2]int64{0, 249309429760},
+			activeID: "tf", idleID: "sd",
+			label: "microSD 存储卡", capacity: "249 GB",
+		},
+		{
+			name: "SD in LUN 0", media: [2]bool{true, false},
+			sizes:    [2]int64{127000000000, 0},
+			activeID: "sd", idleID: "tf",
+			label: "SD 存储卡", capacity: "127 GB",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dk := dockSnap()[0]
+			dk.USB = []dock.USBDevice{{
+				Name: "USB Storage", HubPath: "usb3:2.4.2.3", Media: true,
+				CardLUNsKnown: true, CardLUNMedia: tc.media, CardLUNSize: tc.sizes,
+			}}
+			byID := map[string]dockPortView{}
+			for _, p := range a83b5PortViews(dk, "Test Mac") {
+				byID[p.ID] = p
+			}
+			active, idle := byID[tc.activeID], byID[tc.idleID]
+			if active.State != portInUse || active.Value != tc.label ||
+				len(active.Devices) != 1 || active.Devices[0].Meta != tc.capacity {
+				t.Fatalf("%s = %+v", tc.activeID, active)
+			}
+			wantLine := "连接存储卡 · " + tc.label + " · " + tc.capacity
+			if len(active.Connections) != 1 || active.Connections[0] != wantLine {
+				t.Fatalf("连接描述 = %+v, want %q", active.Connections, wantLine)
+			}
+			if idle.State != portNotDetected || len(idle.Devices) != 0 ||
+				idle.Value != "未检测到存储卡" {
+				t.Fatalf("%s = %+v, want 空槽", tc.idleID, idle)
+			}
+			if active.HardwareID == idle.HardwareID ||
+				!strings.HasSuffix(active.HardwareID, ":lun"+cardLUNSuffix(tc.activeID)) ||
+				!strings.HasSuffix(idle.HardwareID, ":lun"+cardLUNSuffix(tc.idleID)) {
+				t.Fatalf("卡槽硬件 ID = %q / %q", active.HardwareID, idle.HardwareID)
+			}
+		})
+	}
+}
+
+func cardLUNSuffix(id string) string {
+	if id == "sd" {
+		return "0"
+	}
+	return "1"
+}
+
+func TestA83B5VideoFollowsReportedChannel(t *testing.T) {
+	for _, tc := range []struct {
+		port     int
+		activeID string
+		idleID   string
+	}{
+		{port: 19, activeID: "tb-down-1", idleID: "tb-down-2"},
+		{port: 11, activeID: "tb-down-2", idleID: "tb-down-1"},
+	} {
+		dk := dockSnap()[0]
+		dk.VideoLinks = []dock.VideoLink{
+			{Port: 11},
+			{Port: 12},
+			{Port: tc.port, Active: true},
+		}
+		views := a83b5PortViews(dk, "Test Mac")
+		byID := map[string]dockPortView{}
+		for _, view := range views {
+			byID[view.ID] = view
+		}
+		active := byID[tc.activeID]
+		if active.State != portInUse || active.Value != "M140F2" || len(active.Devices) != 1 {
+			t.Fatalf("DP %d 活动时 %s = %+v, want M140F2", tc.port, tc.activeID, active)
+		}
+		if active.Devices[0].ConnectionType != "连接显示器" ||
+			len(active.Connections) != 1 ||
+			active.Connections[0] != "连接显示器 · M140F2 · 1920 × 1200 · 60 Hz" {
+			t.Fatalf("显示器连接描述 = %+v", active.Connections)
+		}
+		if idle := byID[tc.idleID]; idle.State != portNotDetected || idle.Value != "" || len(idle.Devices) != 0 {
+			t.Fatalf("DP %d 活动时误占 %s: %+v", tc.port, tc.idleID, idle)
+		}
+		if byID["dp"].State != portNotDetected || byID["hdmi"].State != portNotDetected {
+			t.Fatalf("雷电下行视频被错误算到后置 DP/HDMI: dp=%v hdmi=%v", byID["dp"].State, byID["hdmi"].State)
+		}
+		if byID["dp"].HardwareID != "dock:tb-1:video-mux" {
+			t.Fatalf("共享口硬件 ID = %q", byID["dp"].HardwareID)
+		}
+	}
+}
+
+func TestA83B5ThunderboltUSBDevicesFollowPort(t *testing.T) {
+	dk := dockSnap()[0]
+	dk.USB = append(dk.USB, dock.USBDevice{
+		Name: "PKB110", Vendor: "OPPO", Serial: "ZTGMJZS4DEMFD6ON",
+		Speed: "USB 2.0", LinkSpeed: "480 Mb/s",
+		VID: 0x22d9, PID: 0x2764, HubPath: "usb2:1.3",
+	})
+
+	byID := map[string]dockPortView{}
+	for _, p := range a83b5PortViews(dk, "Test Mac") {
+		byID[p.ID] = p
+	}
+	if p := byID["tb-down-1"]; p.State != portInUse || p.Value != "M140F2" || len(p.Devices) != 1 {
+		t.Fatalf("下行口 1 = %+v, want M140F2", p)
+	}
+	if p := byID["tb-down-2"]; p.State != portInUse || p.Value != "PKB110" || len(p.Devices) != 1 {
+		t.Fatalf("下行口 2 = %+v, want USB 拓扑 3 上的 PKB110", p)
+	}
+	if p := byID["tb-down-2"]; p.HardwareSource != "DP 11 视频通道 · USB 拓扑 3" {
+		t.Fatalf("下行口 2 硬件来源 = %q", p.HardwareSource)
+	}
+	if got := unassignedUSBDevices(dk); len(got) != 0 {
+		t.Fatalf("雷电下行 USB 设备不应留在未归属区: %+v", got)
 	}
 
-	// 再开一次选择并取消，不改动任何记录。
-	a.calibDev = "USB Storage"
-	tt.Frame()
-	cancel, ok := tt.Find("取消")
-	if !ok || cancel.W == 0 {
-		t.Fatal("取消按钮未出现")
+	dk.USB[len(dk.USB)-1].HubPath = "usb2:1.2"
+	byID = map[string]dockPortView{}
+	for _, p := range a83b5PortViews(dk, "Test Mac") {
+		byID[p.ID] = p
 	}
-	tt.ClickAt(cancel.X+cancel.W/2, cancel.Y+cancel.H/2)
-	tt.Frame()
-	if a.calibDev != "" {
-		t.Fatal("取消后校准状态未清除")
+	if p := byID["tb-down-1"]; p.State != portInUse || p.Value != "2 个设备" || len(p.Devices) != 2 {
+		t.Fatalf("USB 移到下行口 1 后 = %+v", p)
 	}
-	if got := a.st.Prefs().USBCalibration["usb3:2.4.2.3"]; got != "usb-a-back-1" {
-		t.Fatalf("取消不应改动校准记录: %q", got)
+	if p := byID["tb-down-2"]; p.State != portNotDetected || len(p.Devices) != 0 {
+		t.Fatalf("USB 移走后下行口 2 = %+v", p)
 	}
+}
+
+func TestA83B5RearVideoAndAmbiguousDisplayStayUnassigned(t *testing.T) {
+	dk := dockSnap()[0]
+	dk.VideoLinks = []dock.VideoLink{{Port: 12, Active: true}}
+	byID := map[string]dockPortView{}
+	for _, p := range a83b5PortViews(dk, "Test Mac") {
+		byID[p.ID] = p
+	}
+	for _, id := range []string{"tb-down-1", "tb-down-2"} {
+		if p := byID[id]; p.State != portNotDetected || p.Value != "" {
+			t.Fatalf("后置视频活动时 %s 被误占: %+v", id, p)
+		}
+	}
+	for _, id := range []string{"dp", "hdmi"} {
+		if p := byID[id]; p.State != portInUseUnknown || p.Value != "视频信号活动 · 物理接口未上报" {
+			t.Fatalf("%s = %+v, want DP/HDMI 共用通道活动", id, p)
+		}
+	}
+
+	dk = dockSnap()[0]
+	dk.Displays = append(dk.Displays, dock.Display{Name: "Direct Display"})
+	byID = map[string]dockPortView{}
+	for _, p := range a83b5PortViews(dk, "Test Mac") {
+		byID[p.ID] = p
+	}
+	if p := byID["tb-down-1"]; p.State != portInUseUnknown || p.Value != "视频信号活动" || len(p.Devices) != 0 {
+		t.Fatalf("双显示器时不应猜显示器归属: %+v", p)
+	}
+}
+
+func TestThunderboltDownstreamIsAggregateOnly(t *testing.T) {
+	dk := dockSnap()[0]
+	dk.VideoLinks = nil
+	dk.Ports = []dock.Port{
+		{Upstream: true, Status: "已连接", Speed: "40 Gb/s"},
+		{Index: 2, Status: "空闲"},
+		{Index: 3, Status: "已连接", Speed: "20 Gb/s"},
+		{Index: 4, Status: "空闲"},
+	}
+	byID := map[string]dockPortView{}
+	for _, p := range a83b5PortViews(dk, "Test Mac") {
+		byID[p.ID] = p
+	}
+	for _, id := range []string{"tb-down-1", "tb-down-2"} {
+		p := byID[id]
+		if p.State != portInUseUnknown || p.Value != "20 Gb/s · 雷电下行链路活动 · 物理口未上报" {
+			t.Fatalf("%s = %+v, want 同一个未映射的聚合状态", id, p)
+		}
+	}
+}
+
+func TestUSBDeviceFollowsLivePath(t *testing.T) {
+	dk := dockSnap()[0]
+	dk.USB = []dock.USBDevice{{
+		Name: "G502 HERO Gaming Mouse", Vendor: "Logitech",
+		VID: 0x046d, PID: 0xc08b, HubPath: "usb2:1.4.3",
+	}}
+	first := portByID(a83b5PortViews(dk, "Test Mac"), "usb-a-front")
+	second := portByID(a83b5PortViews(dk, "Test Mac"), "usb-a-back-1")
+	if first.Value != "G502 HERO Gaming Mouse" || second.Value != "" {
+		t.Fatalf("首次插入 = %q / %q", first.Value, second.Value)
+	}
+
+	dk.USB[0].HubPath = "usb2:1.4.2.1"
+	movedFront := portByID(a83b5PortViews(dk, "Test Mac"), "usb-a-front")
+	movedBack := portByID(a83b5PortViews(dk, "Test Mac"), "usb-a-back-1")
+	if movedFront.Value != "" || movedBack.Value != "G502 HERO Gaming Mouse" {
+		t.Fatalf("移动后未按实时路径重新归位: 前 %q 后 %q", movedFront.Value, movedBack.Value)
+	}
+}
+
+func TestUnknownUSBStillGetsHardwarePort(t *testing.T) {
+	dk := dockSnap()[0]
+	dk.USB = []dock.USBDevice{{
+		VID: 0x1234, PID: 0x5678, Speed: "USB 2.0", HubPath: "usb2:1.4.2.2",
+	}}
+	p := portByID(a83b5PortViews(dk, "Test Mac"), "usb-a-back-2")
+	if p.ID != "usb-a-back-2" {
+		t.Fatalf("未知设备落在了 %q, want usb-a-back-2", p.ID)
+	}
+	if p.State != portInUseUnknown || p.Value != "USB 设备（未识别）" {
+		t.Fatalf("未知设备端口 = %+v", p)
+	}
+	if len(p.Devices) != 1 || p.Devices[0].Name != "USB 设备（未识别）" {
+		t.Fatalf("未知设备明细 = %+v", p.Devices)
+	}
+
+	dk.USB = []dock.USBDevice{{Name: "Mystery", HubPath: "usb2:1.9.9"}}
+	if got := unassignedUSBDevices(dk); len(got) != 1 || got[0].HubPath != "usb2:1.9.9" {
+		t.Fatalf("未知路径设备不应猜端口: %+v", got)
+	}
+}
+
+func TestCardReaderWithoutMediaIsIdle(t *testing.T) {
+	dk := dockSnap()[0]
+	dk.USB = []dock.USBDevice{{
+		Name: "USB Storage", Speed: "USB 3.x", LinkSpeed: "5 Gb/s",
+		VID: 0x05e3, PID: 0x0764, Media: false, HubPath: "usb3:2.4.2.3",
+	}}
+	for _, p := range a83b5PortViews(dk, "Test Mac") {
+		if p.ID != "sd" && p.ID != "tf" {
+			continue
+		}
+		if p.State != portNotDetected || len(p.Devices) != 0 {
+			t.Fatalf("%s = %+v, want 未检测到存储卡", p.ID, p)
+		}
+	}
+}
+
+func TestUSBAutoPortAttribution(t *testing.T) {
+	for path, want := range map[string]string{
+		"usb2:1.4.3":     "usb-a-front",
+		"usb3:2.4.3":     "usb-a-front",
+		"usb2:1.4.1":     "usb-c-front-1",
+		"usb3:2.4.4":     "usb-c-front-2",
+		"usb2:1.4.2.1":   "usb-a-back-1",
+		"usb3:2.4.2.2":   "usb-a-back-2",
+		"usb3:2.4.2.3":   "card-reader",
+		"usb2:1.4.1.2.1": "usb-c-front-1",
+		"usb2:1.2":       "tb-down-1",
+		"usb2:1.3":       "tb-down-2",
+		"usb3:2.2":       "tb-down-1",
+		"usb3:2.3":       "tb-down-2",
+	} {
+		got, ok := autoUSBRow((dock.USBDevice{HubPath: path}).PortPath())
+		if !ok || got != want {
+			t.Fatalf("自动归属 %q = %q %v, want %q", path, got, ok, want)
+		}
+	}
+	if row, ok := autoUSBRow("unrelated"); ok || row != "" {
+		t.Fatalf("未知路径不应猜端口: %q %v", row, ok)
+	}
+}
+
+func portByID(ports []dockPortView, id string) dockPortView {
+	for _, p := range ports {
+		if p.ID == id {
+			return p
+		}
+	}
+	return dockPortView{}
 }
 
 // hasText reports whether the last frame shows the text, clipped rows

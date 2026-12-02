@@ -20,3 +20,6 @@ release/
 
 # Cloud-sync sidecar files
 *.baiduyun.*
+
+
+vibe_images/

@@ -45,6 +45,7 @@ type dockSource interface {
 	SetOnChange(func())
 	Start()
 	Stop()
+	Ready() <-chan struct{}
 	// HostModel is the Mac itself, the device behind a dock's upstream
 	// port, e.g. "MacBook Pro · Apple M4 Max".
 	HostModel() string
@@ -98,9 +99,6 @@ type App struct {
 	renameOpen    bool
 	forgetOpen    bool
 	aboutOpen     bool
-	// calibDev is the USB device whose port chooser is open, letting the
-	// user tell the app which physical port it sits in; "" shows none.
-	calibDev string
 	bright        float64
 	renameName    string
 
@@ -166,6 +164,10 @@ func (a *App) Run() {
 		mygo.App.OnActivate(func(bool) { a.showMain() })
 		a.dev.Start()
 		a.docks.Start()
+		go func() {
+			<-a.docks.Ready()
+			a.notify()
+		}()
 		time.AfterFunc(400*time.Millisecond, a.showMain)
 		if os.Getenv("ANKER_3D_DEBUG") != "" {
 			time.AfterFunc(2*time.Second, a.debugSelectDock)
@@ -341,10 +343,6 @@ func (a *App) notify() {
 func (a *App) refresh() {
 	a.snap = a.dev.Snapshot()
 	a.dockSnap = a.docks.Snapshot()
-	// 校准口位选择打开时设备被拔掉，就把选择收起，避免入口悬空。
-	if a.calibDev != "" && !a.usbPresent(a.calibDev) {
-		a.calibDev = ""
-	}
 	if a.selID == "" {
 		switch {
 		case len(a.snap.Devices) > 0:

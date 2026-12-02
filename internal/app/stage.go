@@ -66,7 +66,12 @@ func (a *App) syncStage(model string) {
 	}
 	a.stageMu.Unlock()
 	if pushModel {
-		wv.Page().Eval(fmt.Sprintf("__v3d && __v3d.model(%q)", model))
+		// A model-viewer element reused by the native UI can keep painting the
+		// previous canvas when its src changes. Reloading with the boot model
+		// gives each page a clean document; /sync then restores the selected
+		// port after the new model loads.
+		_ = wv.Page().LoadURL(viewerURL + "?model=" + model)
+		return
 	}
 	if pushSpot {
 		wv.Page().Eval(fmt.Sprintf("__v3d && __v3d.pick(%q)", spotID(a.selPort)))
