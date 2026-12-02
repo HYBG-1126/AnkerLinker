@@ -3,6 +3,7 @@
 
 # Builds (MyGo and the former Qt project)
 build/
+.build/
 .mygo/
 mygo_windows_*.syso
 
