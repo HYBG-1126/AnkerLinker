@@ -61,7 +61,7 @@ xattr -dr com.apple.quarantine /Applications/AnkerLinker.app
 
 
 ## 联系我：
-
+![wechat.png](resources/imgs/HowToReachMe/wechat.png)
 
 ## 技术栈
 
