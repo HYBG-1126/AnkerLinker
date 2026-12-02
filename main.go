@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/plugins/updater/native"
 
 	"ankerlinker/internal/anker"
 	"ankerlinker/internal/app"
@@ -29,6 +31,9 @@ func main() {
 		return
 	}
 	mygo.App.SetName("AnkerLinker")
+	// The update window is native UI and speaks the app's language, which
+	// is Chinese whatever the system uses.
+	mygo.Use(native.New(updater.Options{Language: "zh-Hans"}))
 
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {

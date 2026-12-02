@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"ankerlinker/internal/anker"
@@ -127,6 +128,9 @@ type App struct {
 	stageMu sync.Mutex
 
 	version string
+
+	// checkUpdates opens the updater's window; tests replace it.
+	checkUpdates func()
 }
 
 // viewerURL is the embedded model-viewer page every stage web view loads;
@@ -141,6 +145,7 @@ func New(dev device, docks dockSource, st *store.Store) *App {
 
 // Run creates the tray icon and the floating panel, then runs the app.
 func (a *App) Run() {
+	a.checkUpdates = updater.CheckForUpdates
 	mygo.App.WhenReady(func() {
 		mygo.App.SetName("AnkerLinker")
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
@@ -171,6 +176,9 @@ func (a *App) Run() {
 		time.AfterFunc(400*time.Millisecond, a.showMain)
 		if os.Getenv("ANKER_3D_DEBUG") != "" {
 			time.AfterFunc(2*time.Second, a.debugSelectDock)
+		}
+		if os.Getenv("ANKER_UPDATES_DEBUG") != "" {
+			time.AfterFunc(3*time.Second, a.checkForUpdates)
 		}
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -396,6 +404,15 @@ func (a *App) quit() {
 	a.dev.Stop()
 	a.docks.Stop()
 	mygo.App.Quit()
+}
+
+// checkForUpdates opens the updater's window. Tests and builds that never
+// registered the updater plugin leave checkUpdates nil, so the click is a
+// no-op there.
+func (a *App) checkForUpdates() {
+	if a.checkUpdates != nil {
+		a.checkUpdates()
+	}
 }
 
 func (a *App) hide() {

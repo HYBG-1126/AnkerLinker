@@ -5,6 +5,10 @@
   "version": "0.1.0",
   "out": "build",
   "icon": "resources/icon.png",
+  "updates": {
+    "publicKey": "z7HQIM69pnXzwdfZftKPQJWtvu+Z4K40wHm1UYF2Jfg=",
+    "github": "HYBG-1126/AnkerLinker"
+  },
   "macos": {
     "infoPlist": {
       "LSMinimumSystemVersion": "13.0",

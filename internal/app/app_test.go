@@ -898,3 +898,42 @@ func TestDesktopSidebarSelects(t *testing.T) {
 		t.Fatalf("点击充电器后 selID/page = %q/%d, want dev-1/%d", a.selID, a.page, pageDevice)
 	}
 }
+
+func TestCheckUpdatesRows(t *testing.T) {
+	a, _ := newTestApp(t, connectedSnap())
+	a.docks = &fakeDocks{snap: dockSnap()}
+	a.refresh()
+	calls := 0
+	a.checkUpdates = func() { calls++ }
+
+	// 主窗口侧栏的检查更新行显示当前版本，点击交给更新窗口。
+	tt := ui.NewTester(a.desktopView, 1080, 700)
+	tt.Frame()
+	box, ok := tt.Find("检查更新")
+	if !ok || box.W == 0 {
+		t.Fatal("侧栏没有检查更新行")
+	}
+	if !tt.HasText("v" + a.version) {
+		t.Fatal("侧栏检查更新行没有显示版本")
+	}
+	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.Frame()
+	if calls != 1 {
+		t.Fatalf("点击侧栏检查更新后 calls = %d, want 1", calls)
+	}
+
+	// 面板“我的”页也有入口。
+	a.tab = 1
+	a.page = pageDevices
+	tt2 := ui.NewTester(a.view, 380, 660)
+	tt2.Frame()
+	box, ok = tt2.Find("检查更新")
+	if !ok || box.W == 0 {
+		t.Fatal("我的页没有检查更新行")
+	}
+	tt2.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt2.Frame()
+	if calls != 2 {
+		t.Fatalf("点击我的页检查更新后 calls = %d, want 2", calls)
+	}
+}

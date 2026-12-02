@@ -77,6 +77,7 @@ func (a *App) sidebar(c *ui.Context) {
 		ui.Divider(c)
 		ui.Column(c).FillWidth().Padding(10).Children(func() {
 			a.listRow(c, listRowOpts{icon: "plus", label: "添加设备", onClick: func() { a.openAdd(c) }})
+			a.listRow(c, listRowOpts{icon: "refresh", label: "检查更新", subtitle: "v" + a.version, onClick: a.checkForUpdates})
 			a.listRow(c, listRowOpts{icon: "about", label: "关于 AnkerLinker", onClick: func() { a.aboutOpen = true }})
 		})
 	})

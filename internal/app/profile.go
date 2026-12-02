@@ -17,6 +17,7 @@ func (a *App) profileTab(c *ui.Context) {
 
 			a.cardPad(c, 8, func() {
 				a.listRow(c, listRowOpts{icon: "settings", label: "设置", divider: true, onClick: func() { a.open(pageSettings) }})
+				a.listRow(c, listRowOpts{icon: "refresh", label: "检查更新", value: "v" + a.version, divider: true, onClick: a.checkForUpdates})
 				a.listRow(c, listRowOpts{icon: "about", label: "关于", onClick: func() { a.aboutOpen = true }})
 			})
 
