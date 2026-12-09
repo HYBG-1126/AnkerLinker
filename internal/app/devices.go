@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"runtime"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -188,7 +189,6 @@ func (a *App) openAdd(c *ui.Context) {
 
 func (a *App) addSheet(c *ui.Context) {
 	s := a.snap
-	added := len(s.Devices)
 	ui.Modal(c, &a.addOpen, func() {
 		ui.Column(c).Width(300).Gap(12).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
@@ -197,18 +197,6 @@ func (a *App) addSheet(c *ui.Context) {
 					a.addOpen = false
 				}
 			})
-			for _, ds := range s.Devices {
-				a.listRow(c, listRowOpts{
-					icon: "bluetooth", label: ds.DisplayName,
-					subtitle:   "已添加 · " + connectionText(ds),
-					labelColor: colDeep, chevron: false,
-					onClick: func() {
-						a.selID = ds.ID
-						a.addOpen = false
-						a.open(pageDevice)
-					},
-				})
-			}
 			nearby := make([]nearbyRow, 0, len(s.Nearby))
 			for _, n := range s.Nearby {
 				if n.Added {
@@ -216,37 +204,75 @@ func (a *App) addSheet(c *ui.Context) {
 				}
 				nearby = append(nearby, nearbyRow{n.ID, n.Name, n.AdvertisedName, n.RSSI})
 			}
-			if added == 0 && len(nearby) == 0 {
-				text := "未发现附近的设备\n请确认充电器已接通电源后重新搜索"
-				if s.Scanning {
-					text = "正在搜索附近的充电器…\n请确认充电器已接通电源"
-				}
-				ui.Text(c, text).FillWidth().FontSize(13).TextColor(colSub).TextAlign(ui.Center).Wrap()
+			a.addScanStatus(c, s, len(nearby))
+			blocked := s.State == "bluetoothOff" || s.State == "denied" || s.State == "unsupported"
+			if blocked {
+				nearby = nil
 			}
-			for _, n := range nearby {
-				n := n
-				a.listRow(c, listRowOpts{
-					icon: "bluetooth", label: n.name, subtitle: n.advertisedName,
-					value: itoaDBm(n.rssi), labelColor: colDeep, chevron: false,
-					onClick: func() {
-						a.dev.ConnectToNearby(n.id)
-						a.addOpen = false
-						c.Toast("正在连接 " + n.name + " …")
-					},
+			if count := len(s.Devices) + len(nearby); count > 0 {
+				ui.Scroll(c).FillWidth().Height(float32(min(count, 5) * 58)).Children(func() {
+					for _, ds := range s.Devices {
+						c.Key(ds.ID)
+						a.listRow(c, listRowOpts{
+							icon: "bluetooth", label: ds.DisplayName,
+							subtitle:   "已添加 · " + connectionText(ds),
+							labelColor: colDeep, chevron: false,
+							onClick: func() {
+								a.selID = ds.ID
+								a.addOpen = false
+								a.open(pageDevice)
+							},
+						})
+					}
+					for _, n := range nearby {
+						c.Key(n.id)
+						a.listRow(c, listRowOpts{
+							icon: "bluetooth", label: n.name, subtitle: n.advertisedName,
+							value: itoaDBm(n.rssi), labelColor: colDeep, chevron: false,
+							onClick: func() {
+								a.dev.ConnectToNearby(n.id)
+								a.addOpen = false
+								c.Toast("正在连接 " + n.name + " …")
+							},
+						})
+					}
 				})
 			}
-			rescan := ui.ButtonBase(c).FillWidth().Height(38).Radius(19).Background(colBG)
-			if rescan.Pressed() {
-				rescan.Opacity(0.8)
+			if blocked {
+				return
 			}
-			rescan.Children(func() {
-				ui.Text(c, "重新搜索").FontSize(13).FontWeight(600).TextColor(colInk)
-			})
-			if rescan.Clicked() {
-				a.dev.ScanNow()
-			}
+			ui.Button(c, "重新搜索").FillWidth().Disabled(s.Scanning).
+				OnClick(a.dev.ScanNow)
 		})
 	})
+}
+
+// addScanStatus shows why discovery is waiting and exposes the relevant system setting.
+func (a *App) addScanStatus(c *ui.Context, s anker.Snapshot, nearby int) {
+	var message, settingsURL string
+	switch {
+	case s.State == "bluetoothOff":
+		message = "蓝牙未开启，请打开蓝牙后搜索。"
+		settingsURL = "x-apple.systempreferences:com.apple.BluetoothSettings"
+	case s.State == "denied":
+		message = "需要蓝牙权限。请在系统设置的「隐私与安全性 → 蓝牙」中允许 AnkerLinker。"
+		settingsURL = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Bluetooth"
+	case s.State == "unsupported":
+		message = s.StatusText
+	case s.Scanning:
+		message = "正在扫描附近的充电器…"
+	case s.State == "starting":
+		message = "正在启动蓝牙…"
+	case nearby == 0:
+		message = "未发现附近的充电器。请确认充电器已接通电源，并将它靠近电脑后重新搜索。"
+	}
+	if message != "" {
+		ui.Text(c, message).FillWidth().FontSize(13).TextColor(colSub).TextAlign(ui.Center).Wrap()
+	}
+	if settingsURL != "" && runtime.GOOS == "darwin" {
+		services := c.Services()
+		ui.Button(c, "打开系统设置").FillWidth().OnClick(func() { services.OpenURL(settingsURL) })
+	}
 }
 
 type nearbyRow struct {

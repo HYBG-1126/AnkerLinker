@@ -263,10 +263,14 @@ type PortPatch struct {
 
 // RealtimeUpdate is one decoded telemetry or status frame.
 type RealtimeUpdate struct {
-	Ports           [PortCount]*PortPatch
-	TotalPower      *float64
-	ChargingMode    *int
-	FixedAllocation *int
+	Ports            [PortCount]*PortPatch
+	TotalPower       *float64
+	ChargingMode     *int
+	FixedAllocation  *int
+	ScreenTimeout    *int
+	ScreenBrightness *int
+	ScreenDirection  *int
+	GyroscopeOn      *bool
 	// ProductCode is reported by the charger's 0x0200/0x0405 identity
 	// snapshot (TLV 0xA4). It is intentionally kept separate from the
 	// 0x0029 serial field; the official protocol uses the same TLV type for
@@ -286,7 +290,9 @@ func (u RealtimeUpdate) HasPortPatch() bool {
 
 // Empty reports whether the update carries nothing worth showing.
 func (u RealtimeUpdate) Empty() bool {
-	return !u.HasPortPatch() && u.TotalPower == nil && u.ChargingMode == nil && u.FixedAllocation == nil && u.ProductCode == nil
+	return !u.HasPortPatch() && u.TotalPower == nil && u.ChargingMode == nil && u.FixedAllocation == nil &&
+		u.ScreenTimeout == nil && u.ScreenBrightness == nil && u.ScreenDirection == nil && u.GyroscopeOn == nil &&
+		u.ProductCode == nil
 }
 
 // Apply carries the patch into port.
@@ -448,6 +454,28 @@ func ParseRealtime(payload []byte, command uint16) RealtimeUpdate {
 			update.ChargingMode = &v
 		}
 	}
+	if command == CmdStatus || command == CmdRealtime || command == 0x0300 {
+		if timeout, ok := readScalar(fields, 0xa8); ok && timeout <= 4 {
+			v := int(timeout)
+			update.ScreenTimeout = &v
+		}
+		if brightness, ok := readScalar(fields, 0xa9); ok && brightness <= 100 {
+			v := int(brightness)
+			update.ScreenBrightness = &v
+		}
+		if mode, ok := readScalar(fields, 0xaa); ok && (mode == 0 || mode == 1 || mode == 4) {
+			v := int(mode)
+			update.ChargingMode = &v
+		}
+		if direction, ok := readScalar(fields, 0xaf); ok && direction <= 3 {
+			v := int(direction)
+			update.ScreenDirection = &v
+		}
+		if gyro, ok := readScalar(fields, 0xb2); ok && gyro <= 1 {
+			v := gyro == 1
+			update.GyroscopeOn = &v
+		}
+	}
 
 	switch command {
 	case CmdStatus, 0x0a00, 0x0040, 0x0405:
@@ -562,7 +590,7 @@ var (
 	firmwareB = regexp.MustCompile(`(?i)^v\d`)
 	serialRe  = regexp.MustCompile(`(?i)^[A-Z0-9_-]{10,30}$`)
 	macRe     = regexp.MustCompile(`(?i)^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$`)
-	productRe = regexp.MustCompile(`(?i)anker|prime|a2687`)
+	productRe = regexp.MustCompile(`(?i)anker|prime|a2687|charging`)
 	spacesRe  = regexp.MustCompile(`\s+`)
 )
 

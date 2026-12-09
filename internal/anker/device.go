@@ -18,6 +18,7 @@ type linkDevice struct {
 	name       string
 	customName string
 	identity   DeviceIdentity
+	cover      CoverStatus
 
 	session *Session
 	decoder FrameStreamDecoder
@@ -38,12 +39,17 @@ type linkDevice struct {
 	awaitingAck     bool
 	pending         [][]byte
 
-	ports        [PortCount]PortTelemetry
-	totalPower   *float64
-	chargingMode int
-	hasTelemetry bool
-	history      []float64
-	portHistory  [PortCount][]float64
+	ports             [PortCount]PortTelemetry
+	totalPower        *float64
+	chargingMode      int
+	screenTimeout     int
+	screenBrightness  int
+	screenDirection   int
+	gyroscopeOn       bool
+	hasScreenSettings bool
+	hasTelemetry      bool
+	history           []float64
+	portHistory       [PortCount][]float64
 
 	connectToken   uint64
 	handshakeToken uint64
@@ -75,6 +81,13 @@ func newLinkDevice(c *Controller, dev store.Device) *linkDevice {
 		OnPhase:  d.onPhase,
 		OnID:     d.onIdentity,
 		OnData:   d.applyTelemetry,
+		OnCover: func(status CoverStatus) {
+			d.cover = status
+			if !status.Busy {
+				d.pending = nil
+			}
+			c.publish()
+		},
 	}
 	return d
 }
@@ -370,6 +383,7 @@ func (d *linkDevice) flushWrites() {
 	d.pending = d.pending[1:]
 	withResponse := !d.writeNoResponse
 	if err := d.c.central.Write(d.id, ServiceUUID, WriteUUID, frame, withResponse); err != nil {
+		d.session.endCover("蓝牙写入失败："+err.Error(), false)
 		d.logf("写入失败：%v", err)
 		d.pending = nil
 		d.awaitingAck = false
@@ -438,6 +452,22 @@ func (d *linkDevice) applyTelemetry(update RealtimeUpdate) {
 	if update.ChargingMode != nil {
 		d.chargingMode = *update.ChargingMode
 	}
+	if update.ScreenTimeout != nil {
+		d.screenTimeout = *update.ScreenTimeout
+		d.hasScreenSettings = true
+	}
+	if update.ScreenBrightness != nil {
+		d.screenBrightness = *update.ScreenBrightness
+		d.hasScreenSettings = true
+	}
+	if update.ScreenDirection != nil {
+		d.screenDirection = *update.ScreenDirection
+		d.hasScreenSettings = true
+	}
+	if update.GyroscopeOn != nil {
+		d.gyroscopeOn = *update.GyroscopeOn
+		d.hasScreenSettings = true
+	}
 	if update.TotalPower != nil {
 		d.history = append(d.history, *update.TotalPower)
 		if len(d.history) > historyLimit {
@@ -493,14 +523,14 @@ func (d *linkDevice) displayName() string {
 	if d.customName != "" {
 		return d.customName
 	}
-	if d.designModel() == "A2687" {
-		return "160W Prime Charger"
-	}
-	if d.name != "" {
-		return d.name
+	if name := productName(d.designModel(), "zh"); name != "" {
+		return name
 	}
 	if d.identity.ProductName != "" {
 		return d.identity.ProductName
+	}
+	if d.name != "" {
+		return d.name
 	}
 	return "Anker 充电器"
 }
@@ -547,25 +577,31 @@ func stringOpt(v *string) OptString {
 
 func (d *linkDevice) view(prefs store.Prefs) DeviceSnapshot {
 	snap := DeviceSnapshot{
-		ID:           d.id,
-		Name:         d.name,
-		DisplayName:  d.displayName(),
-		CustomName:   d.customName,
-		State:        string(d.state),
-		StatusText:   d.statusText,
-		Linked:       d.linkUp || d.session.Phase() != PhaseIdle,
-		SessionReady: d.session.IsReady(),
-		Reconnecting: d.reconnecting,
-		HasDevice:    d.everConnected || d.identity.ProductName != "",
-		DeviceName:   d.deviceName(),
-		Serial:       d.identity.Serial,
-		Firmware:     d.identity.Firmware,
-		MAC:          d.identity.MAC,
-		ProductCode:  d.identity.ProductCode,
-		Model:        d.designModel(),
-		Ports:        d.portViews(prefs),
-		ChargingMode: d.chargingMode,
-		HasTelemetry: d.hasTelemetry,
+		Cover:             d.cover,
+		ID:                d.id,
+		Name:              d.name,
+		DisplayName:       d.displayName(),
+		CustomName:        d.customName,
+		State:             string(d.state),
+		StatusText:        d.statusText,
+		Linked:            d.linkUp || d.session.Phase() != PhaseIdle,
+		SessionReady:      d.session.IsReady(),
+		Reconnecting:      d.reconnecting,
+		HasDevice:         d.everConnected || d.identity.ProductName != "",
+		DeviceName:        d.deviceName(),
+		Serial:            d.identity.Serial,
+		Firmware:          d.identity.Firmware,
+		MAC:               d.identity.MAC,
+		ProductCode:       d.identity.ProductCode,
+		Model:             d.designModel(),
+		ScreenTimeout:     d.screenTimeout,
+		ScreenBrightness:  d.screenBrightness,
+		ScreenDirection:   d.screenDirection,
+		GyroscopeOn:       d.gyroscopeOn,
+		HasScreenSettings: d.hasScreenSettings,
+		Ports:             d.portViews(prefs),
+		ChargingMode:      d.chargingMode,
+		HasTelemetry:      d.hasTelemetry,
 	}
 	if d.totalPower != nil {
 		v := *d.totalPower

@@ -104,7 +104,7 @@ func (a *App) stageCard(c *ui.Context, ds anker.DeviceSnapshot) {
 			a.stageArt2D(c, ds)
 		}
 		a.stageOverlays(c, ds)
-		a.syncStage("a2687")
+		a.syncStage(a.chargerStageModel(ds))
 	})
 }
 
@@ -157,7 +157,7 @@ func (a *App) stageOverlays(c *ui.Context, ds anker.DeviceSnapshot) {
 	setting.Children(func() {
 		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 			a.icon(c, "settings", 14, colInkSoft)
-			ui.Text(c, "设定").FontSize(12).TextColor(colInk)
+			ui.Text(c, "设备设置").FontSize(12).TextColor(colInk)
 		})
 	})
 	if setting.Clicked() {

@@ -27,11 +27,16 @@ type Display struct {
 
 // Prefs is the persisted state.
 type Prefs struct {
-	Devices []Device `json:"devices,omitempty"`
+	HideLaunchWindow bool     `json:"hideLaunchWindow,omitempty"`
+	HideTrayPower    bool     `json:"hideTrayPower,omitempty"`
+	Devices          []Device `json:"devices,omitempty"`
 	// PortTimers is keyed "<deviceID>/C1".."<deviceID>/C3".
 	PortTimers map[string]bool `json:"portTimers,omitempty"`
 	// Displays is keyed by device ID.
 	Displays map[string]Display `json:"displays,omitempty"`
+	// WukongEditions is keyed by device ID and controls the local 3D stage
+	// appearance. It never changes a physical device setting.
+	WukongEditions map[string]bool `json:"wukongEditions,omitempty"`
 	// Legacy single-device fields, migrated on Open.
 	RememberedID   string            `json:"rememberedId,omitempty"`
 	RememberedName string            `json:"rememberedName,omitempty"`
@@ -134,6 +139,7 @@ func (s *Store) Prefs() Prefs {
 	p.Devices = append([]Device(nil), p.Devices...)
 	p.PortTimers = copyMap(p.PortTimers)
 	p.Displays = copyMap(p.Displays)
+	p.WukongEditions = copyMap(p.WukongEditions)
 	return p
 }
 

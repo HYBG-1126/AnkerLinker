@@ -37,6 +37,8 @@ type device interface {
 	SetChargingMode(id string, mode int) bool
 	SetSetting(id string, kind string, value int) bool
 	SetPortTimerOn(id string, index int, on bool)
+	UploadCover(id string, data []byte) bool
+	CancelCover(id string)
 }
 
 // dockSource is the dock reader the interface shows beside the chargers.
@@ -59,8 +61,11 @@ const (
 	pageDevice
 	pageRealtime
 	pageSettings
+	pageProtocols
+	pageScreensaver
 	pageLogs
 	pageDock
+	pageAppSettings
 )
 
 // App is the state the window's view reads and its handlers change.
@@ -91,17 +96,39 @@ type App struct {
 	// stage builders read it to reach that window's 3D web view.
 	buildWin *mygo.Window
 
-	addOpen       bool
-	modeOpen      bool
-	timerOpen     bool
-	brightOpen    bool
-	screenOffOpen bool
-	rotationOpen  bool
-	renameOpen    bool
-	forgetOpen    bool
-	aboutOpen     bool
-	bright        float64
-	renameName    string
+	addOpen          bool
+	modeOpen         bool
+	timerOpen        bool
+	brightOpen       bool
+	screenOffOpen    bool
+	rotationOpen     bool
+	renameOpen       bool
+	forgetOpen       bool
+	aboutOpen        bool
+	chargersOpen     bool
+	docksOpen        bool
+	hideLaunchWindow bool
+	hideTrayPower    bool
+	restoreOpen      bool
+	protocolsOpen    bool
+	bright           float64
+	renameName       string
+	coverImage       *ui.Bitmap
+	coverData        []byte
+	coverDevice      string
+	coverFilename    string
+	coverError       string
+	coverPicking     bool
+	coverConfirm     bool
+	coverRemove      bool
+	coverLoading     bool
+	coverLibraries   map[string][]coverTile
+	coverLoaded      map[string]bool
+	coverLoadError   bool
+
+	chargersScroll           ui.ScrollState
+	docksScroll              ui.ScrollState
+	sidebarSelectionRevealed bool
 
 	logsScroll ui.ScrollState
 	logLen     int
@@ -140,7 +167,12 @@ const viewerURL = "anker3d://app/viewer/viewer.html"
 // New builds the app around a charger controller, a dock reader and the
 // preferences store.
 func New(dev device, docks dockSource, st *store.Store) *App {
-	return &App{dev: dev, docks: docks, st: st, version: "0.1.0"}
+	prefs := st.Prefs()
+	return &App{
+		dev: dev, docks: docks, st: st, version: "0.1.0",
+		chargersOpen: true, docksOpen: true,
+		hideLaunchWindow: prefs.HideLaunchWindow, hideTrayPower: prefs.HideTrayPower,
+	}
 }
 
 // Run creates the tray icon and the floating panel, then runs the app.
@@ -173,7 +205,9 @@ func (a *App) Run() {
 			<-a.docks.Ready()
 			a.notify()
 		}()
-		time.AfterFunc(400*time.Millisecond, a.showMain)
+		if !a.hideLaunchWindow {
+			time.AfterFunc(400*time.Millisecond, a.showMain)
+		}
 		if os.Getenv("ANKER_3D_DEBUG") != "" {
 			time.AfterFunc(2*time.Second, a.debugSelectDock)
 		}
@@ -390,6 +424,8 @@ func (a *App) trayTip() string {
 		}
 	}
 	switch {
+	case anyReady && a.hideTrayPower:
+		return "AnkerLinker · 已连接"
 	case anyReady:
 		return fmt.Sprintf("AnkerLinker · %.1f W", total)
 	case anyReconnecting:

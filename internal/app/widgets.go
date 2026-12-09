@@ -152,6 +152,42 @@ func (a *App) listRow(c *ui.Context, o listRowOpts) bool {
 	return clicked
 }
 
+func (a *App) toggleRow(c *ui.Context, label, subtitle string, on, divider bool, onClick func()) {
+	elem := ui.ButtonBase(c).FillWidth().Height(58).Radius(10).Padding(0, 8)
+	if elem.Pressed() {
+		elem.Background(colLine)
+	} else if elem.Hovered() {
+		elem.Background(ui.RGBA(15, 28, 46, 0.03))
+	}
+	elem.Children(func() {
+		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Text(c, label).FontSize(14).FontWeight(500).TextColor(colInk).SingleLine()
+				ui.Text(c, subtitle).FontSize(11).TextColor(colSub).SingleLine()
+			})
+			bg, knob := colLine, colSurface
+			if on {
+				bg, knob = colAccent, colSurface
+			} else {
+				knob = colInkSoft
+			}
+			ui.Box(c).Size(42, 24).Radius(12).Background(bg).Padding(3).Children(func() {
+				anchor := ui.AnchorLeft
+				if on {
+					anchor = ui.AnchorRight
+				}
+				ui.Box(c).Size(18, 18).Radius(9).Background(knob).Attach(anchor, anchor)
+			})
+		})
+	})
+	if elem.Clicked() && onClick != nil {
+		onClick()
+	}
+	if divider {
+		ui.Box(c).FillWidth().Height(1).Background(colLine)
+	}
+}
+
 // pillButton is the filled round button of dialogs and sheets.
 func (a *App) pillButton(c *ui.Context, label string, bg, fg ui.Color, height float32) bool {
 	elem := ui.ButtonBase(c).FillWidth().Height(height).Radius(height / 2).Background(bg)

@@ -110,6 +110,32 @@ func TestParseRealtimeProductCode(t *testing.T) {
 	}
 }
 
+func TestParseRealtimeScreenSettings(t *testing.T) {
+	payload := BuildTLV([]TLV{
+		{0xa8, []byte{0x01, 0x02}},
+		{0xa9, []byte{0x01, 0x32}},
+		{0xaa, []byte{0x01, 0x01}},
+		{0xaf, []byte{0x01, 0x03}},
+		{0xb2, []byte{0x01, 0x01}},
+	})
+	update := ParseRealtime(payload, CmdStatus)
+	if update.ScreenTimeout == nil || *update.ScreenTimeout != 2 {
+		t.Fatalf("screen timeout = %v, want 2", update.ScreenTimeout)
+	}
+	if update.ScreenBrightness == nil || *update.ScreenBrightness != 50 {
+		t.Fatalf("screen brightness = %v, want 50", update.ScreenBrightness)
+	}
+	if update.ChargingMode == nil || *update.ChargingMode != 1 {
+		t.Fatalf("charging mode = %v, want 1", update.ChargingMode)
+	}
+	if update.ScreenDirection == nil || *update.ScreenDirection != 3 {
+		t.Fatalf("screen direction = %v, want 3", update.ScreenDirection)
+	}
+	if update.GyroscopeOn == nil || !*update.GyroscopeOn {
+		t.Fatalf("gyroscope = %v, want true", update.GyroscopeOn)
+	}
+}
+
 func TestExtractIdentity(t *testing.T) {
 	payload := BuildTLV([]TLV{
 		{0xa2, []byte("Anker Prime Charger")},
@@ -129,6 +155,13 @@ func TestExtractIdentity(t *testing.T) {
 	}
 	if id.MAC != "AA:BB:CC:DD:EE:FF" {
 		t.Fatalf("mac = %q", id.MAC)
+	}
+}
+
+func TestExtractIdentityAcceptsChargingProductName(t *testing.T) {
+	id := ExtractIdentity(BuildTLV([]TLV{{0xa2, []byte("Charging")}}))
+	if id.ProductName != "Charging" {
+		t.Fatalf("product = %q, want Charging", id.ProductName)
 	}
 }
 

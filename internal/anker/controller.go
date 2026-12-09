@@ -75,28 +75,34 @@ type NearbyDevice struct {
 // DeviceSnapshot is one added charger's state, safe to read from any
 // goroutine.
 type DeviceSnapshot struct {
-	ID           string
-	Name         string
-	DisplayName  string
-	CustomName   string
-	State        string
-	StatusText   string
-	Linked       bool
-	SessionReady bool
-	Reconnecting bool
-	HasDevice    bool
-	DeviceName   string
-	Serial       string
-	Firmware     string
-	MAC          string
-	ProductCode  string
-	Model        string
-	Ports        [PortCount]PortView
-	TotalPower   OptFloat
-	History      []float64
-	PortHistory  [PortCount][]float64
-	ChargingMode int
-	HasTelemetry bool
+	Cover             CoverStatus
+	ID                string
+	Name              string
+	DisplayName       string
+	CustomName        string
+	State             string
+	StatusText        string
+	Linked            bool
+	SessionReady      bool
+	Reconnecting      bool
+	HasDevice         bool
+	DeviceName        string
+	Serial            string
+	Firmware          string
+	MAC               string
+	ProductCode       string
+	Model             string
+	ScreenTimeout     int
+	ScreenBrightness  int
+	ScreenDirection   int
+	GyroscopeOn       bool
+	HasScreenSettings bool
+	Ports             [PortCount]PortView
+	TotalPower        OptFloat
+	History           []float64
+	PortHistory       [PortCount][]float64
+	ChargingMode      int
+	HasTelemetry      bool
 }
 
 // Snapshot is the state the UI reads, safe to take from any goroutine.
@@ -149,11 +155,12 @@ type Controller struct {
 	snap     Snapshot
 	onChange func()
 
-	inbox  chan func()
-	done   chan struct{}
-	ctx    context.Context
-	cancel context.CancelFunc
-	closed bool
+	inbox   chan func()
+	done    chan struct{}
+	runDone chan struct{}
+	ctx     context.Context
+	cancel  context.CancelFunc
+	closed  bool
 
 	// The following live on the event loop only.
 	centralState ble.State
@@ -214,9 +221,17 @@ func (c *Controller) Snapshot() Snapshot {
 
 // Start runs the event loop, restores the added chargers and connects them.
 func (c *Controller) Start() {
+	c.mu.Lock()
+	if c.done != nil && !c.closed {
+		c.mu.Unlock()
+		return
+	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.inbox = make(chan func(), 256)
 	c.done = make(chan struct{})
+	c.runDone = make(chan struct{})
+	c.closed = false
+	c.mu.Unlock()
 	go c.run()
 	go c.consumeEvents()
 	c.call(func() {
@@ -237,31 +252,38 @@ func (c *Controller) Start() {
 // Stop shuts the transport down.
 func (c *Controller) Stop() {
 	c.mu.Lock()
-	if c.closed {
+	if c.done == nil || c.closed {
 		c.mu.Unlock()
 		return
 	}
 	c.closed = true
+	done := c.done
+	runDone := c.runDone
+	inbox := c.inbox
+	cancel := c.cancel
 	c.mu.Unlock()
-	if c.cancel != nil {
-		c.cancel()
+	if cancel != nil {
+		cancel()
 	}
 	select {
-	case c.inbox <- func() {
+	case inbox <- func() {
 		for _, d := range c.devices {
 			d.teardown()
 		}
 		_ = c.central.Shutdown()
 	}:
-	case <-c.done:
+	case <-done:
 	}
-	close(c.done)
+	close(done)
+	<-runDone
 	if c.logFile != nil {
 		_ = c.logFile.Close()
+		c.logFile = nil
 	}
 }
 
 func (c *Controller) run() {
+	defer close(c.runDone)
 	for {
 		select {
 		case f := <-c.inbox:
@@ -375,7 +397,7 @@ func (c *Controller) onState(state ble.State) {
 		c.state = "denied"
 		c.statusText = "未获得蓝牙权限，请在“系统设置 > 隐私与安全性 > 蓝牙”中允许 AnkerLinker"
 	case ble.StateUnsupported:
-		c.state = "denied"
+		c.state = "unsupported"
 		c.statusText = "此设备不支持蓝牙低功耗"
 	}
 	c.publish()
@@ -652,6 +674,21 @@ func (c *Controller) SetPortTimerOn(id string, index int, on bool) {
 	c.call(func() { c.publish() })
 }
 
+func (c *Controller) UploadCover(id string, data []byte) bool {
+	return c.ask(func() bool {
+		device := c.devices[id]
+		return device != nil && len(device.pending) == 0 && !device.awaitingAck && device.session.StartCover(data)
+	})
+}
+
+func (c *Controller) CancelCover(id string) {
+	c.call(func() {
+		if device := c.devices[id]; device != nil {
+			device.session.CancelCover()
+		}
+	})
+}
+
 func portKey(id string, index int) string {
 	return fmt.Sprintf("%s/C%d", id, index+1)
 }
@@ -680,7 +717,7 @@ func (c *Controller) publish() {
 			advertised = n.name
 		}
 		if name == "" {
-			name = "160W Prime Charger"
+			name = "Anker 充电器"
 		}
 		snap.Nearby = append(snap.Nearby, NearbyDevice{
 			ID:             n.id,

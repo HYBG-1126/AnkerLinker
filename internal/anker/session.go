@@ -46,6 +46,8 @@ type Session struct {
 	OnPhase  func(phase Phase, message string)
 	OnID     func(identity DeviceIdentity)
 	OnData   func(update RealtimeUpdate)
+	OnCover  func(status CoverStatus)
+	cover    *coverTransfer
 
 	phase       Phase
 	step        step
@@ -118,6 +120,7 @@ func (s *Session) Start() {
 
 // Stop tears the session down.
 func (s *Session) Stop() {
+	s.endCover("连接已断开，屏保上传未完成", false)
 	s.generation++
 	s.pending = false
 	s.heartbeat = false
@@ -242,6 +245,9 @@ func (s *Session) finishHandshake() {
 			s.heartbeat = true
 			s.scheduleHeartbeat()
 			s.after(800*time.Millisecond, func() {
+				if s.cover != nil {
+					return
+				}
 				s.sendCommand(0x0f, 0x020c, []TLV{
 					{0xa1, []byte{0x21}}, {0xa2, []byte{0x01, 0x00}}, {0xfe, TimestampBytes()},
 				})
@@ -257,6 +263,10 @@ func (s *Session) scheduleHeartbeat() {
 			return
 		}
 		s.heartbeatTick++
+		if s.cover != nil {
+			s.scheduleHeartbeat()
+			return
+		}
 		if s.heartbeatTick%5 == 1 {
 			s.logf("A2687：心跳 #%d，累计收到 %d 帧，解析出遥测 %d 次",
 				s.heartbeatTick, s.frameCount, s.telemetryCount)
@@ -270,6 +280,7 @@ func (s *Session) scheduleHeartbeat() {
 }
 
 func (s *Session) fail(reason string) {
+	s.endCover("连接失败："+reason, false)
 	s.generation++
 	s.pending = false
 	s.heartbeat = false
@@ -357,6 +368,7 @@ func (s *Session) HandleNotification(frame []byte) {
 	if s.phase != PhaseReady {
 		return
 	}
+	s.handleCover(fr.Command, plain)
 	if firstSeen && (fr.Command == CmdStatus || fr.Command == 0x0300) {
 		s.logf("A2687：%s 字段结构 %s", hex4(fr.Command), describeTLVShape(plain))
 	}
@@ -389,20 +401,20 @@ func (s *Session) HandleNotification(frame []byte) {
 }
 
 func (s *Session) requestTelemetry() {
-	if s.IsReady() {
+	if s.IsReady() && s.cover == nil {
 		s.sendCommand(0x0f, CmdRealtime, RealtimeTLV())
 	}
 }
 
 func (s *Session) requestStatus() {
-	if s.IsReady() {
+	if s.IsReady() && s.cover == nil {
 		s.sendCommand(0x0f, CmdStatus, StatusTLV())
 	}
 }
 
 // SetPortPower switches one port, then refreshes status and telemetry.
 func (s *Session) SetPortPower(portIndex int, on bool) bool {
-	if !s.IsReady() {
+	if !s.IsReady() || s.cover != nil {
 		return false
 	}
 	s.sendCommand(0x0f, CmdPortSwitch, PortPowerTLV(portIndex, on))
@@ -420,7 +432,7 @@ func (s *Session) SetPortPower(portIndex int, on bool) bool {
 
 // SetPortTimer arms one port's countdown.
 func (s *Session) SetPortTimer(portIndex int, seconds uint32) bool {
-	if !s.IsReady() {
+	if !s.IsReady() || s.cover != nil {
 		return false
 	}
 	s.sendCommand(0x0f, CmdPortTimer, PortTimerTLV(portIndex, seconds))
@@ -430,7 +442,7 @@ func (s *Session) SetPortTimer(portIndex int, seconds uint32) bool {
 
 // SetChargingMode switches the charging profile.
 func (s *Session) SetChargingMode(mode int) bool {
-	if !s.IsReady() {
+	if !s.IsReady() || s.cover != nil {
 		return false
 	}
 	s.sendCommand(0x0f, CmdChargingMode, SingleValueTLV(byte(mode)))
@@ -445,7 +457,7 @@ func (s *Session) SetChargingMode(mode int) bool {
 
 // SendSetting sends a single-value display setting.
 func (s *Session) SendSetting(command uint16, value byte) bool {
-	if !s.IsReady() {
+	if !s.IsReady() || s.cover != nil {
 		return false
 	}
 	s.sendCommand(0x0f, command, SingleValueTLV(value))

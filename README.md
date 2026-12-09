@@ -44,6 +44,8 @@ go tool mygo build
 
 ## 本地数据
 
+屏保导入/上传方式与协议管理的实现限制见 [A2687 设置说明](docs/a2687-settings.md)。
+
 - `~/Library/Application Support/AnkerLinker/prefs.json`：设备列表与应用设置。
 - `~/Library/Logs/AnkerLinker/connection.log`：扫描、连接和错误日志。
 

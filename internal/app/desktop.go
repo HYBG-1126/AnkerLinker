@@ -25,6 +25,7 @@ func (a *App) createMainWindow() {
 		Content:         ui.View(a.desktopView),
 	})
 	a.mainWin = win
+	a.sidebarSelectionRevealed = false
 	win.OnClosed(func() {
 		if a.mainWin == win {
 			a.mainWin = nil
@@ -46,51 +47,65 @@ func (a *App) desktopView(c *ui.Context) {
 	a.aboutSheet(c)
 }
 
+// sidebar keeps device discovery at the top and app actions at the bottom.
 func (a *App) sidebar(c *ui.Context) {
-	ui.Column(c).Width(264).FillHeight().Background(colSurface).Border(1, colLine).Children(func() {
-		ui.Row(c).FillWidth().Padding(16, 18).Gap(10).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Width(228).FillHeight().Background(colSurface).Border(1, colLine).Children(func() {
+		ui.Row(c).FillWidth().Padding(14, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 			if a.logo != nil {
-				ui.Icon(c, a.logo).Size(26, 26).TextColor(colDeep)
+				ui.Icon(c, a.logo).Size(22, 22).TextColor(colDeep)
 			}
-			ui.Text(c, "AnkerLinker").FontSize(17).FontWeight(700).TextColor(colInk)
-			ui.Spacer(c)
-			ui.Text(c, "v"+a.version).FontSize(11).TextColor(colSub)
+			ui.Text(c, "AnkerLinker").FontSize(16).FontWeight(700).TextColor(colInk)
 		})
-		ui.Divider(c)
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Padding(10).Gap(2).Children(func() {
-				a.sidebarLabel(c, "充电器")
-				if len(a.snap.Devices) == 0 {
-					ui.Text(c, "未添加充电器").FontSize(12).TextColor(colSub).Margin(8, 2, 8, 8)
-				}
-				for _, ds := range a.snap.Devices {
-					a.sidebarDeviceRow(c, ds)
-				}
-				if len(a.dockSnap) > 0 {
-					a.sidebarLabel(c, "扩展坞")
-					for _, dk := range a.dockSnap {
-						a.sidebarDockRow(c, dk)
-					}
-				}
+		ui.Column(c).FillWidth().Padding(0, 10).Children(func() {
+			ui.PrimaryButton(c, "添加设备").FillWidth().Height(36).
+				OnClick(func() { a.openAdd(c) })
+		})
+		ui.Scroll(c).Grow(1).FillWidth().Padding(8, 10).Children(func() {
+			ui.Accordion(c, func() {
+				c.Key("chargers")
+				ui.AccordionItem(c, fmt.Sprintf("充电器 %d", len(a.snap.Devices)), &a.chargersOpen, func() {
+					a.sidebarGroup(c, &a.chargersScroll, len(a.snap.Devices), "未添加充电器", func() {
+						for _, ds := range a.snap.Devices {
+							c.Key(ds.ID)
+							a.sidebarDeviceRow(c, ds)
+						}
+					})
+				})
+				c.Key("docks")
+				ui.AccordionItem(c, fmt.Sprintf("扩展坞 %d", len(a.dockSnap)), &a.docksOpen, func() {
+					a.sidebarGroup(c, &a.docksScroll, len(a.dockSnap), "未连接扩展坞", func() {
+						for _, dk := range a.dockSnap {
+							c.Key(dk.UID)
+							a.sidebarDockRow(c, dk)
+						}
+					})
+				})
 			})
 		})
 		ui.Divider(c)
-		ui.Column(c).FillWidth().Padding(10).Children(func() {
-			a.listRow(c, listRowOpts{icon: "plus", label: "添加设备", onClick: func() { a.openAdd(c) }})
-			a.listRow(c, listRowOpts{icon: "refresh", label: "检查更新", subtitle: "v" + a.version, onClick: a.checkForUpdates})
-			a.listRow(c, listRowOpts{icon: "about", label: "关于 AnkerLinker", onClick: func() { a.aboutOpen = true }})
+		ui.Column(c).FillWidth().Padding(8, 10).Gap(2).Children(func() {
+			a.listRow(c, listRowOpts{icon: "settings", label: "设置", onClick: a.openAppSettings})
+			a.listRow(c, listRowOpts{icon: "about", label: "关于", onClick: func() { a.aboutOpen = true }})
 		})
 	})
 }
 
-func (a *App) sidebarLabel(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(11).FontWeight(600).TextColor(colSub).Margin(8, 8, 4, 8)
+const sidebarDeviceHeight = 48
+
+// sidebarGroup limits each category's viewport to three full device rows.
+func (a *App) sidebarGroup(c *ui.Context, scroll *ui.ScrollState, count int, empty string, rows func()) {
+	if count == 0 {
+		ui.Text(c, empty).FontSize(12).TextColor(colSub).Padding(8, 10)
+		return
+	}
+	ui.Scroll(c).TrackScroll(scroll).FillWidth().Height(float32(min(count, 3) * sidebarDeviceHeight)).Children(rows)
 }
 
 func (a *App) sidebarDeviceRow(c *ui.Context, ds anker.DeviceSnapshot) {
-	active := a.selID == ds.ID
-	row := ui.ButtonBase(c).FillWidth().Height(56).Radius(12).Padding(8, 10)
+	active := a.selID == ds.ID && a.page != pageAppSettings
+	row := ui.ButtonBase(c).FillWidth().Height(sidebarDeviceHeight).Shrink(0).Radius(8).Padding(5, 8).Tooltip(ds.DisplayName)
 	if active {
+		a.revealSidebarSelection(row)
 		row.Background(colSoft)
 	} else if row.Hovered() {
 		row.Background(ui.RGBA(15, 28, 46, 0.03))
@@ -122,9 +137,10 @@ func (a *App) sidebarDeviceRow(c *ui.Context, ds anker.DeviceSnapshot) {
 }
 
 func (a *App) sidebarDockRow(c *ui.Context, dk dock.Info) {
-	active := a.selID == dk.UID
-	row := ui.ButtonBase(c).FillWidth().Height(56).Radius(12).Padding(8, 10)
+	active := a.selID == dk.UID && a.page != pageAppSettings
+	row := ui.ButtonBase(c).FillWidth().Height(sidebarDeviceHeight).Shrink(0).Radius(8).Padding(5, 8).Tooltip(dk.Name)
 	if active {
+		a.revealSidebarSelection(row)
 		row.Background(colSoft)
 	} else if row.Hovered() {
 		row.Background(ui.RGBA(15, 28, 46, 0.03))
@@ -151,8 +167,20 @@ func (a *App) sidebarDockRow(c *ui.Context, dk dock.Info) {
 	}
 }
 
+// revealSidebarSelection brings the initial selection into view once per main window.
+func (a *App) revealSidebarSelection(row ui.Element) {
+	if !a.sidebarSelectionRevealed {
+		row.ScrollIntoView()
+		a.sidebarSelectionRevealed = true
+	}
+}
+
 // content routes the selection to its page in the content pane.
 func (a *App) content(c *ui.Context) {
+	if a.page == pageAppSettings {
+		a.centered(c, a.appSettingsPage)
+		return
+	}
 	charger, dk := a.cur(), a.curDock()
 	if a.page == pageDock {
 		a.dockDashboard(c)
@@ -175,6 +203,12 @@ func (a *App) content(c *ui.Context) {
 		}
 	case pageLogs:
 		a.centered(c, a.logsPage)
+		return
+	case pageProtocols:
+		a.centered(c, a.protocolsPage)
+		return
+	case pageScreensaver:
+		a.centered(c, a.screensaverPage)
 		return
 	}
 	if dk.UID != "" {
@@ -203,16 +237,5 @@ func (a *App) contentEmpty(c *ui.Context) {
 			}
 		})
 		ui.Text(c, "选择左侧设备查看详情").FontSize(17).FontWeight(600).TextColor(colInk).Margin(0, 6, 0, 0)
-		ui.Text(c, "充电信息、实时数据与设置都在这里").FontSize(13).TextColor(colSub)
-		add := ui.ButtonBase(c).Width(180).Height(42).Radius(21).Background(colAccent).Margin(0, 10, 0, 0)
-		if add.Pressed() {
-			add.Opacity(0.85)
-		}
-		add.Children(func() {
-			ui.Text(c, "添加设备").FontSize(14).FontWeight(600).TextColor(colSurface)
-		})
-		if add.Clicked() {
-			a.openAdd(c)
-		}
 	})
 }

@@ -22,7 +22,18 @@ func labelAt(labels []string, i int) string {
 func (a *App) settingsPage(c *ui.Context) {
 	ds := a.cur()
 	disp := a.st.Prefs().DeviceDisplay(ds.ID)
-
+	brightness := "—"
+	if ds.HasScreenSettings {
+		brightness = itoa(ds.ScreenBrightness) + "%"
+	} else if disp.Brightness >= 0 {
+		brightness = itoa(disp.Brightness) + "%"
+	}
+	screenOff := labelAt(screenOffLabels, disp.ScreenOff)
+	rotation := labelAt(rotationLabels, disp.Rotation)
+	if ds.HasScreenSettings {
+		screenOff = labelAt(screenOffLabels, ds.ScreenTimeout)
+		rotation = labelAt(rotationLabels, ds.ScreenDirection)
+	}
 	ui.Column(c).Fill().Children(func() {
 		a.header(c, "设置", nil)
 		ui.Scroll(c).Grow(1).Children(func() {
@@ -37,10 +48,6 @@ func (a *App) settingsPage(c *ui.Context) {
 							}
 						},
 					})
-					brightness := "—"
-					if disp.Brightness >= 0 {
-						brightness = itoa(disp.Brightness) + "%"
-					}
 					a.listRow(c, listRowOpts{
 						label: "屏幕亮度", value: brightness, divider: true,
 						onClick: func() {
@@ -52,12 +59,20 @@ func (a *App) settingsPage(c *ui.Context) {
 						},
 					})
 					a.listRow(c, listRowOpts{
-						label: "熄屏时间", value: labelAt(screenOffLabels, disp.ScreenOff), divider: true,
+						label: "熄屏时间", value: screenOff, divider: true,
 						onClick: func() { a.screenOffOpen = true },
 					})
 					a.listRow(c, listRowOpts{
-						label: "屏幕旋转", value: labelAt(rotationLabels, disp.Rotation), divider: true,
+						label: "屏幕旋转", value: rotation, divider: true,
 						onClick: func() { a.rotationOpen = true },
+					})
+					a.listRow(c, listRowOpts{
+						label: "屏保设置", chevron: true, divider: true,
+						onClick: func() { a.open(pageScreensaver) },
+					})
+					a.listRow(c, listRowOpts{
+						label: "协议管理", chevron: true,
+						onClick: func() { a.open(pageProtocols) },
 					})
 				})
 
@@ -84,25 +99,24 @@ func (a *App) settingsPage(c *ui.Context) {
 							c.Toast("SN 已复制")
 						},
 					})
-					a.listRow(c, listRowOpts{label: "蓝牙 MAC", value: textOr(ds.MAC), mono: true, divider: true})
-					if ds.ProductCode != "" {
-						a.listRow(c, listRowOpts{label: "硬件产品代码", value: ds.ProductCode, mono: true, divider: true})
-					}
-					label := "重新连接"
-					if ds.Linked {
-						label = "断开连接"
+					a.listRow(c, listRowOpts{
+						label: "帮助和反馈", chevron: true, divider: true,
+						onClick: func() {
+							c.Toast("日志页可帮助定位连接和协议问题")
+							a.open(pageLogs)
+						},
+					})
+					firmware := textOr(ds.Firmware)
+					if firmware == "—" {
+						firmware = "版本未知"
 					}
 					a.listRow(c, listRowOpts{
-						label: label, labelColor: colDeep,
-						onClick: func() {
-							if ds.Linked {
-								a.dev.DisconnectDevice(ds.ID)
-								c.Toast("已断开，可重新连接")
-							} else {
-								a.dev.ConnectDevice(ds.ID)
-								c.Toast("正在连接充电器…")
-							}
-						},
+						label: "固件升级", value: firmware, chevron: true, divider: true,
+						onClick: func() { c.Toast("暂不支持通过 AnkerLinker 升级固件") },
+					})
+					a.listRow(c, listRowOpts{
+						label: "恢复默认设置", chevron: true,
+						onClick: func() { a.restoreOpen = true },
 					})
 				})
 
@@ -121,6 +135,7 @@ func (a *App) settingsPage(c *ui.Context) {
 	a.screenOffSheet(c)
 	a.rotationSheet(c)
 	a.renameSheet(c)
+	a.restoreSheet(c)
 	a.forgetSheet(c)
 }
 
@@ -219,6 +234,33 @@ func (a *App) forgetSheet(c *ui.Context) {
 					a.page = pageDevices
 					a.tab = 0
 					c.Toast("已删除设备，可点击右上角 + 重新添加")
+				})
+			})
+		})
+	})
+}
+
+func (a *App) restoreSheet(c *ui.Context) {
+	ds := a.cur()
+	ui.Modal(c, &a.restoreOpen, func() {
+		ui.Column(c).Width(300).Gap(14).Children(func() {
+			a.dialogTitle(c, "恢复本机默认设置？")
+			ui.Text(c, "将恢复屏幕亮度、熄屏时间和屏幕旋转的本机保存值；不会更改充电器当前的硬件设置。").
+				FillWidth().FontSize(13).TextColor(colSub).TextAlign(ui.Center).Wrap()
+			ui.Row(c).FillWidth().Gap(10).Children(func() {
+				a.dialogButton(c, "取消", false, colDanger, func() { a.restoreOpen = false })
+				a.dialogButton(c, "恢复", true, colDanger, func() {
+					if err := a.st.Update(func(p *store.Prefs) {
+						if p.Displays != nil {
+							delete(p.Displays, ds.ID)
+						}
+					}); err != nil {
+						c.Toast("恢复默认设置失败")
+						return
+					}
+					a.restoreOpen = false
+					a.refresh()
+					c.Toast("已恢复本机默认设置")
 				})
 			})
 		})

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -18,13 +19,14 @@ type powerCall struct {
 }
 
 type fakeDevice struct {
-	snap     anker.Snapshot
-	onChange func()
-	scans    int
-	connects int
-	forgets  int
-	power    []powerCall
-	settings []string
+	snap         anker.Snapshot
+	onChange     func()
+	scans        int
+	connects     int
+	forgets      int
+	power        []powerCall
+	settings     []string
+	coverUploads int
 }
 
 func (f *fakeDevice) Snapshot() anker.Snapshot { return f.snap }
@@ -41,6 +43,8 @@ func (f *fakeDevice) ForgetDevice(id string)                       { f.forgets++
 func (f *fakeDevice) SetCustomName(id string, name string)         {}
 func (f *fakeDevice) SetPortTimerOn(id string, index int, on bool) {}
 func (f *fakeDevice) SetChargingMode(id string, mode int) bool     { return true }
+func (f *fakeDevice) UploadCover(id string, data []byte) bool      { f.coverUploads++; return true }
+func (f *fakeDevice) CancelCover(id string)                        {}
 func (f *fakeDevice) SetPortTimer(id string, index, seconds int) bool {
 	return true
 }
@@ -113,6 +117,33 @@ func offlineSnap() anker.Snapshot {
 	}
 }
 
+func TestChargerStageModel(t *testing.T) {
+	a, _ := newTestApp(t, connectedSnap())
+	if err := a.st.Update(func(p *store.Prefs) {
+		p.WukongEditions = map[string]bool{"base": false, "wukong": true}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		ds   anker.DeviceSnapshot
+		want string
+	}{
+		{name: "base model", ds: anker.DeviceSnapshot{Model: "A2687"}, want: "a2687"},
+		{name: "wukong code", ds: anker.DeviceSnapshot{ProductCode: "A2687-WUKONG"}, want: "a2687-wukong"},
+		{name: "black myth name", ds: anker.DeviceSnapshot{DeviceName: "Anker Prime BlackMyth Edition"}, want: "a2687-wukong"},
+		{name: "manual base override", ds: anker.DeviceSnapshot{ID: "base", ProductCode: "A2687-WUKONG"}, want: "a2687"},
+		{name: "manual wukong override", ds: anker.DeviceSnapshot{ID: "wukong"}, want: "a2687-wukong"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := a.chargerStageModel(tt.ds); got != tt.want {
+				t.Fatalf("chargerStageModel(%+v) = %q, want %q", tt.ds, got, tt.want)
+			}
+		})
+	}
+}
+
 func newTestApp(t *testing.T, snap anker.Snapshot) (*App, *fakeDevice) {
 	t.Helper()
 	st := store.Open(filepath.Join(t.TempDir(), "prefs.json"))
@@ -178,7 +209,7 @@ func TestEveryPageFrames(t *testing.T) {
 				tt.Frame()
 			}
 			a.tab = 0
-			for _, p := range []pageID{pageDevice, pageRealtime, pageSettings, pageLogs, pageDock} {
+			for _, p := range []pageID{pageDevice, pageRealtime, pageSettings, pageProtocols, pageScreensaver, pageLogs, pageDock} {
 				a.page = p
 				tt.Frame()
 			}
@@ -337,13 +368,13 @@ func TestOverviewDashboard(t *testing.T) {
 		}
 	}
 
-	// 点击产品舞台右上角的“设定”进入设置页。
+	// 点击产品舞台右上角的“设备设置”进入设置页。
 	tt := ui.NewTester(a.desktopView, 1080, 700)
 	tt.Frame()
-	tt.ClickAt(528, 225)
+	clickSidebarText(t, tt, "设备设置")
 	tt.Frame()
 	if a.page != pageSettings {
-		t.Fatalf("点击设定后 page = %d, want %d", a.page, pageSettings)
+		t.Fatalf("点击设备设置后 page = %d, want %d", a.page, pageSettings)
 	}
 }
 
@@ -352,7 +383,7 @@ func TestDesktopViewFrames(t *testing.T) {
 	a.docks = &fakeDocks{snap: dockSnap()}
 	a.refresh()
 	tt := ui.NewTester(a.desktopView, 1080, 700)
-	for _, p := range []pageID{pageDevices, pageDevice, pageRealtime, pageSettings, pageLogs, pageDock} {
+	for _, p := range []pageID{pageDevices, pageDevice, pageRealtime, pageSettings, pageProtocols, pageScreensaver, pageLogs, pageDock} {
 		a.page = p
 		tt.Frame()
 	}
@@ -886,13 +917,13 @@ func TestDesktopSidebarSelects(t *testing.T) {
 	tt := ui.NewTester(a.desktopView, 1080, 700)
 	tt.Frame()
 
-	tt.ClickAt(132, 209) // 侧栏的扩展坞行
+	clickSidebarText(t, tt, dockShortName(a.dockSnap[0].Name))
 	tt.Frame()
 	if a.selID != "tb-1" || a.page != pageDock {
 		t.Fatalf("点击扩展坞后 selID/page = %q/%d, want tb-1/%d", a.selID, a.page, pageDock)
 	}
 
-	tt.ClickAt(132, 124) // 侧栏的充电器行
+	clickSidebarText(t, tt, a.snap.Devices[0].DisplayName)
 	tt.Frame()
 	if a.selID != "dev-1" || a.page != pageDevice {
 		t.Fatalf("点击充电器后 selID/page = %q/%d, want dev-1/%d", a.selID, a.page, pageDevice)
@@ -906,28 +937,30 @@ func TestCheckUpdatesRows(t *testing.T) {
 	calls := 0
 	a.checkUpdates = func() { calls++ }
 
-	// 主窗口侧栏的检查更新行显示当前版本，点击交给更新窗口。
-	tt := ui.NewTester(a.desktopView, 1080, 700)
-	tt.Frame()
-	box, ok := tt.Find("检查更新")
-	if !ok || box.W == 0 {
-		t.Fatal("侧栏没有检查更新行")
+	ttt := ui.NewTester(a.desktopView, 1080, 700)
+	ttt.Frame()
+	clickSidebarText(t, ttt, "关于")
+	ttt.Frame()
+	if !ttt.HasText("版本 v" + a.version) {
+		t.Fatal("关于未显示当前版本")
 	}
-	if !tt.HasText("v" + a.version) {
-		t.Fatal("侧栏检查更新行没有显示版本")
+	clickSidebarText(t, ttt, "github.com/HYBG-1126/AnkerLinker")
+	if urls := ttt.OpenedURLs(); len(urls) != 1 || urls[0] != projectURL {
+		t.Fatalf("打开了错误的项目地址 %v", urls)
 	}
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
-	tt.Frame()
+	clickSidebarText(t, ttt, "检查更新")
+	ttt.Frame()
 	if calls != 1 {
-		t.Fatalf("点击侧栏检查更新后 calls = %d, want 1", calls)
+		t.Fatalf("点击关于中的检查更新后 calls = %d, want 1", calls)
 	}
+	clickSidebarText(t, ttt, "好")
 
 	// 面板“我的”页也有入口。
 	a.tab = 1
 	a.page = pageDevices
 	tt2 := ui.NewTester(a.view, 380, 660)
 	tt2.Frame()
-	box, ok = tt2.Find("检查更新")
+	box, ok := tt2.Find("检查更新")
 	if !ok || box.W == 0 {
 		t.Fatal("我的页没有检查更新行")
 	}
@@ -935,5 +968,125 @@ func TestCheckUpdatesRows(t *testing.T) {
 	tt2.Frame()
 	if calls != 2 {
 		t.Fatalf("点击我的页检查更新后 calls = %d, want 2", calls)
+	}
+}
+
+// clickSidebarText clicks the control containing the named text.
+func clickSidebarText(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	box, ok := tt.Find(label)
+	if !ok || box.W == 0 || box.H == 0 {
+		t.Fatalf("未找到 %q", label)
+	}
+	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+}
+
+func TestDesktopSidebarActions(t *testing.T) {
+	a, dev := newTestApp(t, anker.Snapshot{})
+	ttt := ui.NewTester(a.desktopView, 900, 620)
+	ttt.Frame()
+	clickSidebarText(t, ttt, "添加设备")
+	if !a.addOpen || dev.scans != 1 {
+		t.Fatal("侧栏添加设备未打开蓝牙扫描")
+	}
+	a.addOpen = false
+	ttt.Frame()
+	clickSidebarText(t, ttt, "充电器 0")
+	ttt.Advance(time.Second)
+	if a.chargersOpen || ttt.HasText("未添加充电器") {
+		t.Fatal("充电器分组未折叠")
+	}
+	clickSidebarText(t, ttt, "扩展坞 0")
+	ttt.Advance(time.Second)
+	if a.docksOpen || ttt.HasText("未连接扩展坞") {
+		t.Fatal("扩展坞分组未折叠")
+	}
+	clickSidebarText(t, ttt, "设置")
+	if !ttt.HasText("通用设置") || !ttt.HasText("菜单栏设置") {
+		t.Fatal("未显示应用设置")
+	}
+	clickSidebarText(t, ttt, "启动时不打开主窗口")
+	clickSidebarText(t, ttt, "隐藏菜单栏提示中的功率")
+	prefs := a.st.Prefs()
+	if !prefs.HideLaunchWindow || !prefs.HideTrayPower {
+		t.Fatalf("应用偏好未保存 %v", prefs)
+	}
+}
+
+func TestDesktopSidebarScrollsToFourthDevice(t *testing.T) {
+	snap := connectedSnap()
+	for _, name := range []string{"Charger Two", "Charger Three", "Charger Four"} {
+		ds := snap.Devices[0]
+		ds.ID, ds.DisplayName = name, name
+		snap.Devices = append(snap.Devices, ds)
+	}
+	a, _ := newTestApp(t, snap)
+	tt := ui.NewTester(a.desktopView, 900, 620)
+	tt.Frame()
+	first, ok := tt.Find(snap.Devices[0].DisplayName)
+	if !ok {
+		t.Fatal("未显示首个充电器")
+	}
+	fourth, ok := tt.Find("Charger Four")
+	if ok {
+		tt.ClickAt(fourth.X+fourth.W/2, fourth.Y+fourth.H/2)
+		if a.selID == "Charger Four" {
+			t.Fatal("滚动前可以点击第 4 个设备")
+		}
+	}
+	tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, sidebarDeviceHeight)
+	clickSidebarText(t, tt, "充电器 4")
+	tt.Advance(time.Second)
+	clickSidebarText(t, tt, "充电器 4")
+	tt.Advance(time.Second)
+	clickSidebarText(t, tt, "Charger Four")
+	if a.selID != "Charger Four" {
+		t.Fatalf("滚动后所选设备 %q，预期 Charger Four", a.selID)
+	}
+}
+
+func TestDesktopSidebarRevealsInitialSelection(t *testing.T) {
+	snap := connectedSnap()
+	for _, name := range []string{"Charger Two", "Charger Three", "Charger Four"} {
+		ds := snap.Devices[0]
+		ds.ID, ds.DisplayName = name, name
+		snap.Devices = append(snap.Devices, ds)
+	}
+	a, _ := newTestApp(t, snap)
+	a.selID = "Charger Four"
+	tt := ui.NewTester(a.desktopView, 900, 620)
+	tt.Frame()
+	if a.chargersScroll.Y != sidebarDeviceHeight {
+		t.Fatalf("首选设备未滚到可见范围，滚动位置为 %v", a.chargersScroll.Y)
+	}
+}
+
+func TestAddSheetScanStates(t *testing.T) {
+	a, dev := newTestApp(t, connectedSnap())
+	a.addOpen = true
+	tt := ui.NewTester(a.desktopView, 900, 620)
+	for _, state := range []struct {
+		name     string
+		scanning bool
+		text     string
+	}{
+		{"starting", false, "正在启动蓝牙"},
+		{"ok", true, "正在扫描附近的充电器"},
+		{"ok", false, "未发现附近的充电器"},
+		{"bluetoothOff", false, "蓝牙未开启"},
+		{"denied", false, "需要蓝牙权限"},
+	} {
+		a.snap.State = state.name
+		a.snap.Scanning = state.scanning
+		tt.Frame()
+		if !tt.HasText(state.text) {
+			t.Errorf("%s 状态未显示 %q", state.name, state.text)
+		}
+	}
+	a.snap.State = "ok"
+	tt.Frame()
+	clickSidebarText(t, tt, "重新搜索")
+	if dev.scans != 1 {
+		t.Fatalf("重新搜索次数 = %d，预期 1", dev.scans)
 	}
 }

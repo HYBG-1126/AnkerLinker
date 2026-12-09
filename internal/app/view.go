@@ -16,8 +16,14 @@ func (a *App) view(c *ui.Context) {
 			a.devicePage(c)
 		case pageRealtime:
 			a.realtimePage(c)
+		case pageAppSettings:
+			a.appSettingsPage(c)
 		case pageSettings:
 			a.settingsPage(c)
+		case pageProtocols:
+			a.protocolsPage(c)
+		case pageScreensaver:
+			a.screensaverPage(c)
 		case pageLogs:
 			a.logsPage(c)
 		case pageDock:
@@ -105,4 +111,7 @@ func (a *App) goBack() {
 func (a *App) open(p pageID) {
 	a.stack = append(a.stack, a.page)
 	a.page = p
+	if p == pageScreensaver {
+		a.loadCoverLibrary()
+	}
 }

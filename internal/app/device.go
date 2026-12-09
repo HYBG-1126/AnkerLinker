@@ -106,7 +106,7 @@ func (a *App) hero(c *ui.Context) {
 				a.heroArt2D(c, ds)
 			}
 			a.heroOverlays(c, ds)
-			a.syncStage("a2687")
+			a.syncStage(a.chargerStageModel(ds))
 			return
 		}
 

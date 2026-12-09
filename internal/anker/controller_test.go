@@ -199,7 +199,7 @@ func TestControllerConnectsAddedDevice(t *testing.T) {
 	if !ds.Linked || !ds.HasDevice {
 		t.Fatalf("snapshot = linked %v device %v", ds.Linked, ds.HasDevice)
 	}
-	if ds.DisplayName != "160W Prime Charger" {
+	if ds.DisplayName != "安克智显充Pro 160W" {
 		t.Fatalf("display name = %q", ds.DisplayName)
 	}
 }
@@ -291,4 +291,37 @@ func TestControllerForgetDevice(t *testing.T) {
 	if prefs := st.Prefs(); len(prefs.Devices) != 0 {
 		t.Fatalf("prefs devices = %+v", prefs.Devices)
 	}
+}
+
+func TestControllerStopBeforeStartIsSafe(t *testing.T) {
+	fake := newFakeCentral()
+	st := store.Open(filepath.Join(t.TempDir(), "prefs.json"))
+	c := New(fake, st, "")
+
+	c.Stop()
+
+	fake.mu.Lock()
+	shutdown := fake.shutdown
+	fake.mu.Unlock()
+	if shutdown {
+		t.Fatal("transport shut down before controller start")
+	}
+}
+
+func TestControllerCanRestartAfterStop(t *testing.T) {
+	fake := newFakeCentral()
+	st := store.Open(filepath.Join(t.TempDir(), "prefs.json"))
+	c := New(fake, st, "")
+
+	c.Start()
+	c.Stop()
+	c.Start()
+	t.Cleanup(c.Stop)
+
+	fake.emit(ble.Event{Kind: ble.KindState, State: ble.StatePoweredOn})
+	c.ScanNow()
+	waitFor(t, "scan after restart", func() bool {
+		scans, _, _, _ := fake.counts()
+		return scans == 1
+	})
 }

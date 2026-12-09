@@ -2,8 +2,14 @@ package app
 
 import (
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"ankerlinker/internal/anker"
+	"ankerlinker/internal/store"
 )
 
 // spotID maps a port row id to the viewer hotspot id: the dock's HDMI and
@@ -76,6 +82,56 @@ func (a *App) syncStage(model string) {
 	if pushSpot {
 		wv.Page().Eval(fmt.Sprintf("__v3d && __v3d.pick(%q)", spotID(a.selPort)))
 	}
+}
+
+// chargerStageModel picks the 3D asset for an A2687 variant. The charger
+// reports its hardware product code after connecting; preserve the base model
+// when it does not identify a special edition.
+func (a *App) chargerStageModel(ds anker.DeviceSnapshot) string {
+	if os.Getenv("ANKER_WUKONG_3D_DEBUG") != "" {
+		return "a2687-wukong"
+	}
+	if ds.ID != "" {
+		if enabled, ok := a.st.Prefs().WukongEditions[ds.ID]; ok {
+			if enabled {
+				return "a2687-wukong"
+			}
+			return "a2687"
+		}
+	}
+	identity := strings.ToUpper(ds.ProductCode + " " + ds.DeviceName + " " + ds.Name)
+	if strings.Contains(identity, "WUKONG") ||
+		strings.Contains(identity, "BLACKMYTH") ||
+		strings.Contains(identity, "黑神话") ||
+		strings.Contains(identity, "悟空") {
+		return "a2687-wukong"
+	}
+	return "a2687"
+}
+
+// toggleWukongAppearance flips the local 3D skin for one charger. It never
+// sends a setting to the physical device.
+func (a *App) toggleWukongAppearance(c *ui.Context, ds anker.DeviceSnapshot) {
+	if ds.ID == "" {
+		return
+	}
+	current := a.st.Prefs().WukongEditions[ds.ID]
+	next := !current
+	if err := a.st.Update(func(p *store.Prefs) {
+		if p.WukongEditions == nil {
+			p.WukongEditions = make(map[string]bool)
+		}
+		p.WukongEditions[ds.ID] = next
+	}); err != nil {
+		c.Toast("外观设置保存失败")
+		return
+	}
+	if next {
+		c.Toast("已切换为悟空联名外观")
+	} else {
+		c.Toast("已切换为基础款外观")
+	}
+	a.refresh()
 }
 
 // StageState answers the viewer page's /sync poll: the model and spot its

@@ -16,7 +16,7 @@ func (a *App) profileTab(c *ui.Context) {
 			})
 
 			a.cardPad(c, 8, func() {
-				a.listRow(c, listRowOpts{icon: "settings", label: "设置", divider: true, onClick: func() { a.open(pageSettings) }})
+				a.listRow(c, listRowOpts{icon: "settings", label: "设置", divider: true, onClick: a.openAppSettings})
 				a.listRow(c, listRowOpts{icon: "refresh", label: "检查更新", value: "v" + a.version, divider: true, onClick: a.checkForUpdates})
 				a.listRow(c, listRowOpts{icon: "about", label: "关于", onClick: func() { a.aboutOpen = true }})
 			})
@@ -31,6 +31,9 @@ func (a *App) profileTab(c *ui.Context) {
 	a.aboutSheet(c)
 }
 
+const projectURL = "https://github.com/HYBG-1126/AnkerLinker"
+
+// aboutSheet shows the app version, updater, and project link.
 func (a *App) aboutSheet(c *ui.Context) {
 	ui.Modal(c, &a.aboutOpen, func() {
 		ui.Column(c).Width(280).Gap(10).Children(func() {
@@ -42,7 +45,8 @@ func (a *App) aboutSheet(c *ui.Context) {
 			ui.Text(c, "版本 v"+a.version).Font("SF Mono").FontSize(12).TextColor(colSub).TextAlign(ui.Center)
 			ui.Text(c, "非官方个人项目，与安克官方 App 账号体系不互通\n仅通过蓝牙直连控制附近设备").
 				FillWidth().FontSize(12).TextColor(colSub).TextAlign(ui.Center).Wrap()
-			ui.Spacer(c).Height(4)
+			ui.Button(c, "检查更新").FillWidth().OnClick(a.checkForUpdates)
+			ui.Link(c, "github.com/HYBG-1126/AnkerLinker", projectURL).AlignSelf(ui.Center)
 			if a.pillButton(c, "好", colBG, colInk, 38) {
 				a.aboutOpen = false
 			}
