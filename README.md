@@ -40,6 +40,7 @@ go tool mygo build
 
 ## 示例
 ![dock.png](resources/imgs/Example/dock.png)
+![160w.png](resources/imgs/Example/160w.png)
 
 
 ## 本地数据

@@ -378,6 +378,20 @@ func TestOverviewDashboard(t *testing.T) {
 	}
 }
 
+func TestOverviewWukongSwitch(t *testing.T) {
+	t.Setenv("ANKER_WUKONG_3D_DEBUG", "")
+	a, _ := newTestApp(t, connectedSnap())
+	a.page = pageDevice
+	tt := ui.NewTester(a.desktopView, 900, 620)
+	tt.Frame()
+	for _, want := range []string{"a2687-wukong", "a2687"} {
+		clickSidebarText(t, tt, "联名")
+		if got := a.chargerStageModel(a.cur()); got != want {
+			t.Fatalf("点击联名开关后模型为 %q，预期 %q", got, want)
+		}
+	}
+}
+
 func TestDesktopViewFrames(t *testing.T) {
 	a, _ := newTestApp(t, connectedSnap())
 	a.docks = &fakeDocks{snap: dockSnap()}

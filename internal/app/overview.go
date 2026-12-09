@@ -148,21 +148,32 @@ func (a *App) stageOverlays(c *ui.Context, ds anker.DeviceSnapshot) {
 		}
 	})
 
-	setting := ui.ButtonBase(c).Height(30).Padding(0, 12).Radius(15).
-		Background(colWhiteGlass).Border(1, colLine).
-		Attach(ui.AnchorTopRight, ui.AnchorTopRight).Right(14).Top(14)
-	if setting.Pressed() {
-		setting.Opacity(0.7)
-	}
-	setting.Children(func() {
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			a.icon(c, "settings", 14, colInkSoft)
-			ui.Text(c, "设备设置").FontSize(12).TextColor(colInk)
+	ui.Column(c).Gap(6).AlignItems(ui.End).
+		Attach(ui.AnchorTopRight, ui.AnchorTopRight).Right(14).Top(14).Children(func() {
+		setting := ui.ButtonBase(c).Height(30).Padding(0, 12).Radius(15).
+			Background(colWhiteGlass).Border(1, colLine)
+		if setting.Pressed() {
+			setting.Opacity(0.7)
+		}
+		setting.Children(func() {
+			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+				a.icon(c, "settings", 14, colInkSoft)
+				ui.Text(c, "设备设置").FontSize(12).TextColor(colInk)
+			})
+		})
+		if setting.Clicked() {
+			a.open(pageSettings)
+		}
+
+		ui.Row(c).Height(30).Padding(0, 8).Gap(6).AlignItems(ui.Center).
+			Radius(15).Background(colWhiteGlass).Border(1, colLine).Children(func() {
+			enabled := a.chargerStageModel(ds) == "a2687-wukong"
+			label := ui.Text(c, "联名").FontSize(12).TextColor(colInk)
+			ui.Switch(c, &enabled).LabelledBy(label).OnClick(func() {
+				a.toggleWukongAppearance(c, ds)
+			})
 		})
 	})
-	if setting.Clicked() {
-		a.open(pageSettings)
-	}
 
 	ui.Text(c, textOr(ds.Model)+" · 固件 "+textOr(ds.Firmware)).FontSize(11).TextColor(colSub).
 		Attach(ui.AnchorBottomRight, ui.AnchorBottomRight).Right(16).Bottom(14)

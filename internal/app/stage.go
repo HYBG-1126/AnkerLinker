@@ -115,8 +115,7 @@ func (a *App) toggleWukongAppearance(c *ui.Context, ds anker.DeviceSnapshot) {
 	if ds.ID == "" {
 		return
 	}
-	current := a.st.Prefs().WukongEditions[ds.ID]
-	next := !current
+	next := a.chargerStageModel(ds) != "a2687-wukong"
 	if err := a.st.Update(func(p *store.Prefs) {
 		if p.WukongEditions == nil {
 			p.WukongEditions = make(map[string]bool)
