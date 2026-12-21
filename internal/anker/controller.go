@@ -149,18 +149,14 @@ type Controller struct {
 	central Central
 	store   *store.Store
 
+	logPath string
 	logFile *os.File
 
 	mu       sync.Mutex
 	snap     Snapshot
 	onChange func()
 
-	inbox   chan func()
-	done    chan struct{}
-	runDone chan struct{}
-	ctx     context.Context
-	cancel  context.CancelFunc
-	closed  bool
+	active *controllerRun
 
 	// The following live on the event loop only.
 	centralState ble.State
@@ -175,22 +171,29 @@ type Controller struct {
 	logs         []string
 }
 
+// controllerRun keeps events, requests, and timers bound to a single Start.
+type controllerRun struct {
+	ctx        context.Context
+	cancel     context.CancelFunc
+	inbox      chan func()
+	eventsDone chan struct{}
+	done       chan struct{}
+}
+
 // New builds a controller around a BLE transport, with persisted state in
 // st and a log file at logPath (empty disables the file).
 func New(central Central, st *store.Store, logPath string) *Controller {
-	c := &Controller{
+	return &Controller{
+		logPath:      logPath,
 		central:      central,
 		store:        st,
 		state:        "starting",
 		devices:      make(map[string]*linkDevice),
 		centralState: ble.StateUnknown,
 	}
-	if logPath != "" {
-		c.openLog(logPath)
-	}
-	return c
 }
 
+// openLog opens the append-only log for the current run.
 func (c *Controller) openLog(path string) {
 	if info, err := os.Stat(path); err == nil && info.Size() > maxLogFileBytes {
 		_ = os.Remove(path)
@@ -222,124 +225,160 @@ func (c *Controller) Snapshot() Snapshot {
 // Start runs the event loop, restores the added chargers and connects them.
 func (c *Controller) Start() {
 	c.mu.Lock()
-	if c.done != nil && !c.closed {
+	if c.active != nil {
 		c.mu.Unlock()
 		return
 	}
-	c.ctx, c.cancel = context.WithCancel(context.Background())
-	c.inbox = make(chan func(), 256)
-	c.done = make(chan struct{})
-	c.runDone = make(chan struct{})
-	c.closed = false
+	ctx, cancel := context.WithCancel(context.Background())
+	run := &controllerRun{
+		ctx:        ctx,
+		cancel:     cancel,
+		inbox:      make(chan func(), 256),
+		eventsDone: make(chan struct{}),
+		done:       make(chan struct{}),
+	}
+	c.active = run
 	c.mu.Unlock()
-	go c.run()
-	go c.consumeEvents()
-	c.call(func() {
-		c.logf("AnkerLinker 启动")
-		prefs := c.store.Prefs()
-		for _, dev := range prefs.Devices {
-			c.ensureDevice(dev)
-		}
-		c.publish()
-		for _, id := range c.order {
-			if d := c.devices[id]; d != nil {
-				d.beginConnect("已添加的设备")
-			}
-		}
-	})
+	go c.consumeEvents(run)
+	go c.run(run)
 }
 
-// Stop shuts the transport down.
+// Stop cancels pending work and waits for the transport to shut down.
 func (c *Controller) Stop() {
+	if run := c.currentRun(); run != nil {
+		run.cancel()
+		<-run.done
+	}
+}
+
+// currentRun returns the run that owns work submitted by the caller.
+func (c *Controller) currentRun() *controllerRun {
 	c.mu.Lock()
-	if c.done == nil || c.closed {
-		c.mu.Unlock()
+	defer c.mu.Unlock()
+	return c.active
+}
+
+// run processes requests serially and owns the cleanup for this run.
+func (c *Controller) run(run *controllerRun) {
+	defer c.finishRun(run)
+	if run.ctx.Err() != nil {
 		return
 	}
-	c.closed = true
-	done := c.done
-	runDone := c.runDone
-	inbox := c.inbox
-	cancel := c.cancel
-	c.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if c.logPath != "" {
+		c.openLog(c.logPath)
 	}
-	select {
-	case inbox <- func() {
-		for _, d := range c.devices {
-			d.teardown()
+	c.logf("AnkerLinker 启动")
+	prefs := c.store.Prefs()
+	for _, dev := range prefs.Devices {
+		c.ensureDevice(dev)
+	}
+	c.publish()
+	for _, id := range c.order {
+		if d := c.devices[id]; d != nil {
+			d.beginConnect("已添加的设备")
 		}
-		_ = c.central.Shutdown()
-	}:
-	case <-done:
 	}
-	close(done)
-	<-runDone
+
+	for {
+		select {
+		case <-run.ctx.Done():
+			return
+		case f := <-run.inbox:
+			if run.ctx.Err() != nil {
+				return
+			}
+			f()
+		}
+	}
+}
+
+// finishRun releases the transport before a new run can start.
+func (c *Controller) finishRun(run *controllerRun) {
+	for _, d := range c.devices {
+		d.teardown()
+	}
+	_ = c.central.Shutdown()
+	<-run.eventsDone
 	if c.logFile != nil {
 		_ = c.logFile.Close()
 		c.logFile = nil
 	}
+	c.centralState = ble.StateUnknown
+	c.state, c.statusText = "starting", ""
+	c.wantScan, c.scanning = false, false
+	clear(c.devices)
+	c.order, c.nearby = nil, nil
+	c.mu.Lock()
+	c.active = nil
+	close(run.done)
+	c.mu.Unlock()
 }
 
-func (c *Controller) run() {
-	defer close(c.runDone)
-	for {
-		select {
-		case f := <-c.inbox:
-			f()
-		case <-c.done:
-			return
-		}
-	}
-}
-
-// call runs f on the event loop; it returns without running when the
-// controller is stopped.
-func (c *Controller) call(f func()) {
-	select {
-	case <-c.done:
-	case c.inbox <- f:
-	}
-}
-
-func (c *Controller) ask(f func() bool) bool {
-	ch := make(chan bool, 1)
-	select {
-	case <-c.done:
+// enqueue submits work until the run is canceled.
+func (run *controllerRun) enqueue(f func()) bool {
+	if run == nil || run.ctx.Err() != nil {
 		return false
-	case c.inbox <- func() { ch <- f() }:
 	}
-	return <-ch
+	select {
+	case <-run.ctx.Done():
+		return false
+	case run.inbox <- f:
+		return true
+	}
 }
 
-// after schedules f on the event loop; the token bumps cancel earlier ones.
+// call submits f to the active run, if there is one.
+func (c *Controller) call(f func()) {
+	c.currentRun().enqueue(f)
+}
+
+// ask returns the result of f or false if the run is canceled first.
+func (c *Controller) ask(f func() bool) bool {
+	run := c.currentRun()
+	result := make(chan bool, 1)
+	if !run.enqueue(func() { result <- f() }) {
+		return false
+	}
+	select {
+	case ok := <-result:
+		return ok
+	case <-run.ctx.Done():
+		return false
+	}
+}
+
+// after schedules f on the same run as the caller.
 func (c *Controller) after(d time.Duration, f func()) {
-	time.AfterFunc(d, func() { c.call(f) })
+	if run := c.currentRun(); run != nil {
+		time.AfterFunc(d, func() { run.enqueue(f) })
+	}
 }
 
+// later replaces the previous callback associated with token.
 func (c *Controller) later(token *uint64, d time.Duration, f func()) {
 	*token = *token + 1
 	gen := *token
-	time.AfterFunc(d, func() {
-		c.call(func() {
-			if *token == gen {
-				f()
-			}
-		})
+	c.after(d, func() {
+		if *token == gen {
+			f()
+		}
 	})
 }
 
+// cancelToken invalidates the pending callback that holds the previous value.
 func cancelToken(token *uint64) { *token = *token + 1 }
 
-func (c *Controller) consumeEvents() {
-	for ev, err := range c.central.Events(c.ctx) {
+// consumeEvents forwards transport events only to the run that requested them.
+func (c *Controller) consumeEvents(run *controllerRun) {
+	defer close(run.eventsDone)
+	for ev, err := range c.central.Events(run.ctx) {
 		if err != nil {
-			c.call(func() { c.logf("蓝牙事件流结束：%v", err) })
+			run.enqueue(func() { c.logf("蓝牙事件流结束：%v", err) })
 			return
 		}
-		ev := ev
-		c.call(func() { c.handleEvent(ev) })
+		if !run.enqueue(func() { c.handleEvent(ev) }) {
+			return
+		}
 	}
 }
 

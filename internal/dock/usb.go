@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -88,13 +86,7 @@ const (
 	viaHubVendor   = 0x2109
 )
 
-var ioregPath = "/usr/sbin/ioreg"
-
-func ioreg(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return exec.CommandContext(ctx, ioregPath, args...).Output()
-}
+const ioregPath = "/usr/sbin/ioreg"
 
 // usbNode is one entry of the ioreg USB tree. The dump also nests
 // interfaces and hub ports under devices, so every entry carries its
@@ -448,15 +440,15 @@ func usbLinkSpeed(bps int) string {
 
 // readUSB runs ioreg once and resolves the dock's USB accessories and
 // wired network state.
-func readUSB(dockAttached bool) ([]USBDevice, Ethernet) {
-	data, err := ioreg("-r", "-c", "IOUSBHostDevice", "-l", "-w0")
+func (p probe) readUSB(ctx context.Context) ([]USBDevice, Ethernet) {
+	data, err := p(ctx, ioregPath, "-r", "-c", "IOUSBHostDevice", "-l", "-w0")
 	if err != nil {
 		return nil, Ethernet{}
 	}
-	devices, nics := parseUSB(data, dockAttached)
+	devices, nics := parseUSB(data, true)
 	eth := Ethernet{}
 	if len(nics) > 0 {
-		name, link := nicLink(nics[0])
+		name, link := p.nicLink(ctx, nics[0])
 		eth.Vendor = nics[0].vendor
 		eth.Serial = nics[0].serial
 		eth.HardwarePath = PortPath(hubPath(&nics[0]))
@@ -476,16 +468,16 @@ var resLine = regexp.MustCompile(`^\s*media: (\S+)`)
 
 // nicLink maps the adapter to its BSD interface and reports the carrier
 // state and negotiated speed, "" when the system cannot tell.
-func nicLink(nic usbNode) (string, string) {
-	ports, err := listHardwarePorts()
+func (p probe) nicLink(ctx context.Context, nic usbNode) (string, string) {
+	ports, err := p(ctx, "/usr/sbin/networksetup", "-listallhardwareports")
 	if err != nil {
-		return "", nic.displayName()
+		return nic.displayName(), ""
 	}
 	ifc, port := matchHardwarePort(ports, nic.displayName())
 	if ifc == "" {
-		return "", port
+		return port, ""
 	}
-	out, err := exec.Command("/sbin/ifconfig", ifc).Output()
+	out, err := p(ctx, "/sbin/ifconfig", ifc)
 	if err != nil {
 		return port, "未连接"
 	}
@@ -515,11 +507,6 @@ func linkSpeed(media string) string {
 }
 
 var hardwarePort = regexp.MustCompile(`Hardware Port: (.+)\nDevice: (\S+)`)
-
-// listHardwareports runs networksetup once per poll.
-func listHardwarePorts() ([]byte, error) {
-	return exec.Command("/usr/sbin/networksetup", "-listallhardwareports").Output()
-}
 
 // matchHardwarePort pairs the adapter's USB product name with its
 // hardware port, ignoring punctuation (ioreg sanitizes "/" and "." to
@@ -566,8 +553,8 @@ var resParts = regexp.MustCompile(`(\d+)\s*x\s*(\d+)(?: @ ([\d.]+)Hz)?`)
 // readVideo reads each dock's DisplayPort or HDMI adapter tunnels. The
 // tunnel number and activity are hardware facts; their physical
 // connector destinations are not exposed by macOS.
-func readVideo(docks []Info) map[string][]VideoLink {
-	data, err := ioreg("-r", "-c", "IOThunderboltPort", "-l", "-w0")
+func (p probe) readVideo(ctx context.Context, docks []Info) map[string][]VideoLink {
+	data, err := p(ctx, ioregPath, "-r", "-c", "IOThunderboltPort", "-l", "-w0")
 	if err != nil {
 		return nil
 	}
@@ -711,8 +698,8 @@ func parseDockVideoLinks(data []byte) []VideoLink {
 }
 
 // readDisplays lists the external screens the system drives.
-func readDisplays() []Display {
-	data, err := profiler("SPDisplaysDataType", "-json")
+func (p probe) readDisplays(ctx context.Context) []Display {
+	data, err := p(ctx, profilerPath, "SPDisplaysDataType", "-json")
 	if err != nil {
 		return nil
 	}

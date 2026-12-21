@@ -1,6 +1,12 @@
 package dock
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+)
 
 const tbJSON = `{
  "SPThunderboltDataType": [
@@ -155,4 +161,85 @@ func TestParseHardware(t *testing.T) {
 	if got := parseHardware([]byte(`{"SPHardwareDataType":[]}`)); got != "" {
 		t.Fatalf("空数据机型 = %q, want 空", got)
 	}
+}
+
+// TestReadProbesDockDetailsConcurrently requires one independent query per detail source.
+func TestReadProbesDockDetailsConcurrently(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		started := make(chan struct{}, 4)
+		release := make(chan struct{})
+		p := probe(func(ctx context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "SPThunderboltDataType" {
+				return []byte(tbJSON), nil
+			}
+			started <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			if args[0] == "SPPowerDataType" {
+				return []byte(powerJSON), nil
+			}
+			return nil, errors.New("detail unavailable")
+		})
+		result := make(chan []Info, 1)
+		go func() {
+			docks, err := p.read(ctx)
+			if err != nil {
+				t.Error(err)
+			}
+			result <- docks
+		}()
+		synctest.Wait()
+		if got := len(started); got != cap(started) {
+			t.Errorf("started %d dock detail probes, want %d", got, cap(started))
+		}
+		close(release)
+		if docks := <-result; len(docks) != 1 || docks[0].Watts != 140 {
+			t.Fatalf("unexpected merged snapshot: %+v", docks)
+		}
+	})
+}
+
+// TestControllerCancelsPollAndRestarts checks the polling lifecycle without hardware.
+func TestControllerCancelsPollAndRestarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := New()
+		c.interval = time.Hour
+		probing := make(chan struct{})
+		c.probe = func(ctx context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "SPHardwareDataType" {
+				close(probing)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			t.Error("started a dock probe after cancellation")
+			return nil, nil
+		}
+
+		c.Start()
+		<-probing
+		c.Stop()
+
+		c.probe = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "SPThunderboltDataType" {
+				return []byte(tbJSON), nil
+			}
+			return nil, errors.New("detail unavailable")
+		}
+		c.Start()
+		defer c.Stop()
+		<-c.Ready()
+		docks := c.Snapshot()
+		if len(docks) != 1 || len(docks[0].Ports) == 0 {
+			t.Fatalf("unexpected dock snapshot after restart: %+v", docks)
+		}
+		docks[0].Ports[0].Speed = "changed by caller"
+		if got := c.Snapshot()[0].Ports[0].Speed; got == "changed by caller" {
+			t.Fatal("snapshot exposes controller-owned port data")
+		}
+	})
 }

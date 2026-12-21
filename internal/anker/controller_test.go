@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"ankerlinker/internal/store"
@@ -323,5 +324,57 @@ func TestControllerCanRestartAfterStop(t *testing.T) {
 	waitFor(t, "scan after restart", func() bool {
 		scans, _, _, _ := fake.counts()
 		return scans == 1
+	})
+}
+
+// TestStopReleasesQueuedRequest covers shutdown while an earlier action still owns the loop.
+func TestStopReleasesQueuedRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := New(newFakeCentral(), store.Open(filepath.Join(t.TempDir(), "prefs.json")), "")
+		c.Start()
+		release := make(chan struct{})
+		c.call(func() { <-release })
+		result := make(chan bool, 1)
+		go func() { result <- c.ask(func() bool { return true }) }()
+		synctest.Wait()
+
+		stopped := make(chan struct{})
+		go func() {
+			c.Stop()
+			close(stopped)
+		}()
+		synctest.Wait()
+		select {
+		case ok := <-result:
+			if ok {
+				t.Error("queued request succeeded after shutdown")
+			}
+		default:
+			t.Error("queued request still waiting after cancellation")
+		}
+
+		close(release)
+		<-stopped
+	})
+}
+
+// TestRestartIgnoresOldTimer keeps work from an ended run off the new event loop.
+func TestRestartIgnoresOldTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := New(newFakeCentral(), store.Open(filepath.Join(t.TempDir(), "prefs.json")), "")
+		c.Start()
+		old := make(chan struct{})
+		c.after(time.Second, func() { close(old) })
+		c.Stop()
+		c.Start()
+		defer c.Stop()
+
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		select {
+		case <-old:
+			t.Fatal("timer from the stopped controller run fired after restart")
+		default:
+		}
 	})
 }

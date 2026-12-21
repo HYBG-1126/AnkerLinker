@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,13 +76,13 @@ func (i Info) UpstreamSpeed() string {
 // dock list whenever it changes.
 type Controller struct {
 	interval time.Duration
+	probe    probe
 
 	mu       sync.Mutex
 	docks    []Info
 	host     string
 	onChange func()
 	cancel   context.CancelFunc
-	started  bool
 	done     chan struct{}
 	ready    chan struct{}
 	readyOne sync.Once
@@ -91,7 +92,7 @@ type Controller struct {
 func New() *Controller {
 	return &Controller{
 		interval: 5 * time.Second,
-		done:     make(chan struct{}),
+		probe:    runProbe,
 		ready:    make(chan struct{}),
 	}
 }
@@ -99,28 +100,25 @@ func New() *Controller {
 // Start begins the polling loop.
 func (c *Controller) Start() {
 	c.mu.Lock()
-	if c.started {
+	if c.cancel != nil {
 		c.mu.Unlock()
 		return
 	}
-	c.started = true
 	ctx, cancel := context.WithCancel(context.Background())
-	c.cancel = cancel
+	done := make(chan struct{})
+	c.cancel, c.done = cancel, done
 	c.mu.Unlock()
-	go c.loop(ctx)
+	go c.loop(ctx, done)
 }
 
 // Stop ends the polling loop and waits for it to exit.
 func (c *Controller) Stop() {
 	c.mu.Lock()
-	cancel, started := c.cancel, c.started
-	c.cancel, c.started = nil, false
+	cancel, done := c.cancel, c.done
 	c.mu.Unlock()
 	if cancel != nil {
 		cancel()
-	}
-	if started {
-		<-c.done
+		<-done
 	}
 }
 
@@ -130,6 +128,12 @@ func (c *Controller) Snapshot() []Info {
 	defer c.mu.Unlock()
 	out := make([]Info, len(c.docks))
 	copy(out, c.docks)
+	for i := range out {
+		out[i].Ports = slices.Clone(out[i].Ports)
+		out[i].USB = slices.Clone(out[i].USB)
+		out[i].Displays = slices.Clone(out[i].Displays)
+		out[i].VideoLinks = slices.Clone(out[i].VideoLinks)
+	}
 	return out
 }
 
@@ -156,27 +160,45 @@ func (c *Controller) SetOnChange(fn func()) {
 	c.onChange = fn
 }
 
-func (c *Controller) loop(ctx context.Context) {
-	defer close(c.done)
+// loop owns one polling run and releases it after its probes have stopped.
+func (c *Controller) loop(ctx context.Context, done chan struct{}) {
+	defer func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.cancel, c.done = nil, nil
+		close(done)
+	}()
+
+	host := c.probe.readHostModel(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	c.mu.Lock()
-	c.host = readHostModel()
+	c.host = host
 	c.mu.Unlock()
+
 	t := time.NewTicker(c.interval)
 	defer t.Stop()
-	c.poll()
-	c.readyOne.Do(func() { close(c.ready) })
+	c.poll(ctx)
+	if ctx.Err() == nil {
+		c.readyOne.Do(func() { close(c.ready) })
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			c.poll()
+			c.poll(ctx)
 		}
 	}
 }
 
-func (c *Controller) poll() {
-	docks := Read()
+// poll publishes a complete snapshot after a successful Thunderbolt probe.
+func (c *Controller) poll(ctx context.Context) {
+	docks, err := c.probe.read(ctx)
+	if err != nil || ctx.Err() != nil {
+		return
+	}
 	c.mu.Lock()
 	unchanged := reflect.DeepEqual(c.docks, docks)
 	if !unchanged {
@@ -191,14 +213,38 @@ func (c *Controller) poll() {
 
 // Read runs the profilers once and returns the docks they report.
 func Read() []Info {
-	docks := readThunderbolt()
-	if len(docks) == 0 {
-		return nil
+	docks, _ := probe(runProbe).read(context.Background())
+	return docks
+}
+
+// probe executes a macOS hardware query. Tests supply captured output.
+type probe func(context.Context, string, ...string) ([]byte, error)
+
+// read looks for supported docks before collecting their independent details.
+func (p probe) read(ctx context.Context) ([]Info, error) {
+	data, err := p(ctx, profilerPath, "SPThunderboltDataType", "-json", "-detailLevel", "mini")
+	if err != nil {
+		return nil, err
 	}
-	watts, charging := readPower()
-	usb, eth := readUSB(len(docks) > 0)
-	displays := readDisplays()
-	video := readVideo(docks)
+	docks := parseThunderbolt(data)
+	if len(docks) == 0 {
+		return nil, nil
+	}
+
+	var (
+		workers  sync.WaitGroup
+		watts    int
+		charging bool
+		usb      []USBDevice
+		eth      Ethernet
+		displays []Display
+		video    map[string][]VideoLink
+	)
+	workers.Go(func() { watts, charging = p.readPower(ctx) })
+	workers.Go(func() { usb, eth = p.readUSB(ctx) })
+	workers.Go(func() { displays = p.readDisplays(ctx) })
+	workers.Go(func() { video = p.readVideo(ctx, docks) })
+	workers.Wait()
 	for i := range docks {
 		docks[i].Watts = watts
 		docks[i].Charging = charging
@@ -207,35 +253,30 @@ func Read() []Info {
 		docks[i].Ethernet = eth
 		docks[i].VideoLinks = video[docks[i].UID]
 	}
-	return docks
+	return docks, ctx.Err()
 }
 
-func profiler(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+// runProbe bounds each command's runtime and cancels it when polling stops.
+func runProbe(ctx context.Context, path string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, profilerPath, args...).Output()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = 250 * time.Millisecond
+	return cmd.Output()
 }
 
-func readThunderbolt() []Info {
-	data, err := profiler("SPThunderboltDataType", "-json", "-detailLevel", "mini")
-	if err != nil {
-		return nil
-	}
-	return parseThunderbolt(data)
-}
-
-func readPower() (int, bool) {
-	data, err := profiler("SPPowerDataType", "-json")
+// readPower returns the reported adapter wattage and charging status.
+func (p probe) readPower(ctx context.Context) (int, bool) {
+	data, err := p(ctx, profilerPath, "SPPowerDataType", "-json")
 	if err != nil {
 		return 0, false
 	}
 	return parsePower(data)
 }
 
-// readHostModel reads the Mac's own name and chip once per run: it is the
-// device plugged into every dock's upstream port.
-func readHostModel() string {
-	data, err := profiler("SPHardwareDataType", "-json")
+// readHostModel reads the Mac's own name and chip once per run.
+func (p probe) readHostModel(ctx context.Context) string {
+	data, err := p(ctx, profilerPath, "SPHardwareDataType", "-json")
 	if err != nil {
 		return ""
 	}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -70,12 +71,13 @@ const (
 
 // App is the state the window's view reads and its handlers change.
 type App struct {
-	dev     device
-	docks   dockSource
-	st      *store.Store
-	tray    *mygo.Tray
-	win     *mygo.Window
-	mainWin *mygo.Window
+	dev            device
+	docks          dockSource
+	st             *store.Store
+	tray           *mygo.Tray
+	win            *mygo.Window
+	mainWin        *mygo.Window
+	refreshPending atomic.Bool
 
 	snap anker.Snapshot
 	// dockSnap is the Thunderbolt docks the system currently reports.
@@ -206,7 +208,7 @@ func (a *App) Run() {
 			a.notify()
 		}()
 		if !a.hideLaunchWindow {
-			time.AfterFunc(400*time.Millisecond, a.showMain)
+			time.AfterFunc(400*time.Millisecond, func() { mygo.RunOnMain(a.showMain) })
 		}
 		if os.Getenv("ANKER_3D_DEBUG") != "" {
 			time.AfterFunc(2*time.Second, a.debugSelectDock)
@@ -379,14 +381,21 @@ func (a *App) showMain() {
 	a.mainWin.Focus()
 }
 
-// notify refreshes both windows from the controllers' latest state.
+// notify queues one shared snapshot refresh for both windows.
 func (a *App) notify() {
-	if a.win != nil {
-		a.win.Update(func() { a.refresh() })
+	// The panel is created before either controller starts and remains
+	// available when the main window is closed or recreated.
+	if a.win == nil || !a.refreshPending.CompareAndSwap(false, true) {
+		return
 	}
-	if a.mainWin != nil {
-		a.mainWin.Update(func() { a.refresh() })
-	}
+	a.win.Update(func() {
+		// Changes published after this point can queue the next refresh.
+		a.refreshPending.Store(false)
+		a.refresh()
+		if a.mainWin != nil {
+			a.mainWin.Invalidate()
+		}
+	})
 }
 
 // refresh takes the controllers' state for the next frame.
